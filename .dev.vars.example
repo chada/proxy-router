@@ -1,0 +1,14 @@
+# Copy this file to .dev.vars for local development.
+# In production, set secrets via `wrangler secret put <NAME>`.
+
+# Admin dashboard password (required for login)
+ADMIN_PASSWORD=change-me-in-production
+
+# 32+ char random string used for AES-GCM encryption of stored proxy URLs/secrets
+ENCRYPTION_KEY=dev-encryption-key-replace-with-32-plus-random-chars
+
+# Random string used to sign admin session JWT cookies
+SESSION_SECRET=dev-session-secret-replace-with-random-string
+
+# Optional: set to "true" if protecting /api/* behind Cloudflare Access Zero Trust
+# TRUST_CF_ACCESS=false
