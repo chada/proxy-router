@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { ProfileCreateSchema, TARGET_CLIENTS, type TargetClient } from "@shared/types";
+import { ProfileCreateSchema, TARGET_CLIENTS, type ProxyGroupConfig, type TargetClient } from "@shared/types";
+import { hasValidationErrors, validateProxyGroup } from "@shared/proxyGroupValidation";
 import {
   DEFAULT_CLASH_PRESET,
   DEFAULT_OPENCLASH_PRESET,
@@ -21,6 +22,17 @@ import { aggregateProxyNodes, generateRecommendedProxyGroups } from "../engine/s
 import { testRuleMatch } from "../engine/matcher";
 
 export const profileRoutes = new Hono<{ Bindings: Env }>();
+
+function validateAllProxyGroups(groups: ProxyGroupConfig[]): string | null {
+  for (let i = 0; i < groups.length; i++) {
+    const errs = validateProxyGroup(groups[i], groups, i);
+    if (hasValidationErrors(errs)) {
+      const firstErr = Object.values(errs).find(Boolean);
+      return `策略组「${groups[i].name || `#${i + 1}`}」校验失败：${firstErr}`;
+    }
+  }
+  return null;
+}
 
 profileRoutes.get("/", async (c) => {
   const db = getDb(c.env.DB);
@@ -44,6 +56,10 @@ profileRoutes.post("/", async (c) => {
   }
 
   const data = parsed.data;
+  const groupErr = validateAllProxyGroups(data.proxyGroups);
+  if (groupErr) {
+    return c.json({ error: groupErr }, 400);
+  }
   const preset =
     data.targetClient === "shadowrocket"
       ? data.shadowrocketPreset ?? DEFAULT_SHADOWROCKET_PRESET
@@ -88,6 +104,12 @@ profileRoutes.patch("/:id", async (c) => {
   if (!existing) return c.json({ error: "Profile not found" }, 404);
 
   const data = parsed.data;
+  if (data.proxyGroups !== undefined) {
+    const groupErr = validateAllProxyGroups(data.proxyGroups);
+    if (groupErr) {
+      return c.json({ error: groupErr }, 400);
+    }
+  }
   const nextClient = data.targetClient ?? (existing.targetClient as TargetClient);
   const nextPreset =
     nextClient === "shadowrocket"

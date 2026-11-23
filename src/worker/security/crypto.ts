@@ -1,6 +1,9 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const HKDF_SALT = encoder.encode("proxy-router:aes-gcm:salt:v2");
+const HKDF_INFO = encoder.encode("proxy-router:secret-encryption:v2");
+
 export function generateSecureToken(byteLength = 24): string {
   const bytes = new Uint8Array(byteLength);
   crypto.getRandomValues(bytes);
@@ -38,43 +41,82 @@ export async function timingSafeStringEqual(a: string, b: string): Promise<boole
   return diff === 0;
 }
 
-async function deriveAesKey(secret: string): Promise<CryptoKey> {
+async function deriveLegacyV1Key(secret: string): Promise<CryptoKey> {
   const keyMaterial = await crypto.subtle.digest("SHA-256", encoder.encode(secret));
-  return crypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, [
-    "encrypt",
-    "decrypt",
-  ]);
+  return crypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["decrypt"]);
 }
 
-export async function encryptSecret(plaintext: string, keySecret: string): Promise<string> {
-  const key = await deriveAesKey(keySecret);
+async function deriveHkdfV2Key(secret: string): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, [
+    "deriveKey",
+  ]);
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: HKDF_SALT,
+      info: HKDF_INFO,
+    },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+/**
+ * Encrypts plaintext with AES-256-GCM using an HKDF-SHA256 derived key and fresh 96-bit IV.
+ * Optional `aad` binds ciphertext to its record context (e.g. row ID or KV key).
+ */
+export async function encryptSecret(
+  plaintext: string,
+  keySecret: string,
+  aad?: string
+): Promise<string> {
+  const key = await deriveHkdfV2Key(keySecret);
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    key,
-    encoder.encode(plaintext)
-  );
-  return `v1:${base64UrlEncode(iv)}:${base64UrlEncode(new Uint8Array(ciphertext))}`;
+  const params = aad
+    ? { name: "AES-GCM", iv, additionalData: encoder.encode(aad) }
+    : { name: "AES-GCM", iv };
+
+  const ciphertext = await crypto.subtle.encrypt(params, key, encoder.encode(plaintext));
+  return `v2:${base64UrlEncode(iv)}:${base64UrlEncode(new Uint8Array(ciphertext))}`;
 }
 
-export async function decryptSecret(encoded: string, keySecret: string): Promise<string> {
-  if (!encoded.startsWith("v1:")) {
-    return encoded;
-  }
+/**
+ * Decrypts v2 (HKDF + optional AAD) or legacy v1 (SHA-256) ciphertexts.
+ * Fails closed on unrecognized or unencrypted payloads.
+ */
+export async function decryptSecret(
+  encoded: string,
+  keySecret: string,
+  aad?: string
+): Promise<string> {
   const parts = encoded.split(":");
   if (parts.length !== 3) {
     throw new Error("Invalid encrypted payload format");
   }
-  const iv = base64UrlDecode(parts[1]);
-  const ciphertext = base64UrlDecode(parts[2]);
-  const key = await deriveAesKey(keySecret);
-  const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(iv) },
-    key,
-    new Uint8Array(ciphertext)
-  );
-  return decoder.decode(plaintext);
+  const [version, ivB64, ctB64] = parts;
+  const iv = new Uint8Array(base64UrlDecode(ivB64));
+  const ciphertext = new Uint8Array(base64UrlDecode(ctB64));
+
+  if (version === "v2") {
+    const key = await deriveHkdfV2Key(keySecret);
+    const params = aad
+      ? { name: "AES-GCM", iv, additionalData: encoder.encode(aad) }
+      : { name: "AES-GCM", iv };
+    const plaintext = await crypto.subtle.decrypt(params, key, ciphertext);
+    return decoder.decode(plaintext);
+  }
+
+  if (version === "v1") {
+    const key = await deriveLegacyV1Key(keySecret);
+    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+    return decoder.decode(plaintext);
+  }
+
+  throw new Error(`Unsupported ciphertext version: ${version}`);
 }
 
 export async function signHmac(message: string, secret: string): Promise<string> {

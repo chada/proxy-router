@@ -1,13 +1,15 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq, notInArray } from "drizzle-orm";
 import type { CompiledRuleSetPayload, ParserType, RuleEntry, RuleType } from "@shared/types";
 import { getDb } from "../db";
 import { rulePatches, ruleSets, ruleSources, syncLogs } from "../db/schema";
 import { sha256Hex } from "../security/crypto";
+import { redactUrlsFromText, safeFetchText } from "../security/net";
 import { mergeAndPatchRules, parseRulesByType } from "./parsers/rules";
 
 const COMPILED_KEY_PREFIX = "compiled-ruleset:";
 const RAW_SOURCE_KEY_PREFIX = "raw-source:";
 const FETCH_TIMEOUT_MS = 12_000;
+const MAX_RULE_SOURCE_BYTES = 5 * 1024 * 1024; // 5 MB cap per upstream rule file
 
 export function compiledRuleSetKey(slug: string): string {
   return `${COMPILED_KEY_PREFIX}${slug}`;
@@ -43,7 +45,8 @@ export interface SyncRuleSetResult {
 export async function syncRuleSet(
   env: Env,
   ruleSetId: string,
-  trigger: "cron" | "manual" | "seed"
+  trigger: "cron" | "manual" | "seed",
+  ownOrigin?: string
 ): Promise<SyncRuleSetResult> {
   const startedAt = Date.now();
   const db = getDb(env.DB);
@@ -89,28 +92,24 @@ export async function syncRuleSet(
       continue;
     }
 
-    // Remote fetch with KV fallback (inspired by VPSDance/ai-proxy-rules data/cache)
     let rawContent: string | null = null;
     let fetchStatus: "ok" | "fallback" | "error" = "ok";
     let fetchError: string | undefined;
 
     try {
-      const response = await fetch(source.url, {
+      const res = await safeFetchText(source.url, {
         headers: {
           "User-Agent": env.SYNC_USER_AGENT || "proxy-router/0.1",
           Accept: "text/plain, text/yaml, application/x-yaml, */*",
         },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        timeoutMs: FETCH_TIMEOUT_MS,
+        maxBytes: MAX_RULE_SOURCE_BYTES,
+        ownOrigin: ownOrigin || env.PUBLIC_BASE_URL,
       });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      }
-      rawContent = await response.text();
-      // Cache raw upstream text in KV for fallback durability
+      rawContent = res.text;
       await env.RULE_CACHE.put(rawSourceCacheKey(source.id), rawContent);
     } catch (err) {
-      fetchError = err instanceof Error ? err.message : String(err);
+      fetchError = redactUrlsFromText(err instanceof Error ? err.message : String(err));
       const cachedRaw = await env.RULE_CACHE.get(rawSourceCacheKey(source.id), "text");
       if (cachedRaw !== null) {
         rawContent = cachedRaw;
@@ -173,16 +172,17 @@ export async function syncRuleSet(
     sourceStats,
   };
 
-  // Only overwrite compiled KV when sync succeeded or produced rules
   if (overallStatus !== "error" || merged.length > 0) {
     await env.RULE_CACHE.put(compiledRuleSetKey(ruleSet.slug), JSON.stringify(payload));
   }
 
   const durationMs = Date.now() - startedAt;
-  const errorSummary = sourceStats
-    .filter((s) => s.error)
-    .map((s) => `${s.name}: ${s.error}`)
-    .join("; ");
+  const errorSummary = redactUrlsFromText(
+    sourceStats
+      .filter((s) => s.error)
+      .map((s) => `${s.name}: ${s.error}`)
+      .join("; ")
+  );
 
   await db
     .update(ruleSets)
@@ -231,7 +231,8 @@ export async function syncRuleSet(
 
 export async function syncAllRuleSets(
   env: Env,
-  trigger: "cron" | "manual" | "seed"
+  trigger: "cron" | "manual" | "seed",
+  ownOrigin?: string
 ): Promise<SyncRuleSetResult[]> {
   const db = getDb(env.DB);
   const allSets = await db.select().from(ruleSets).orderBy(asc(ruleSets.slug));
@@ -239,10 +240,10 @@ export async function syncAllRuleSets(
 
   for (const rs of allSets) {
     try {
-      const result = await syncRuleSet(env, rs.id, trigger);
+      const result = await syncRuleSet(env, rs.id, trigger, ownOrigin);
       results.push(result);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = redactUrlsFromText(err instanceof Error ? err.message : String(err));
       console.error(JSON.stringify({ message: "ruleset_sync_failed", slug: rs.slug, error: msg }));
       results.push({
         ruleSetId: rs.id,
@@ -257,4 +258,17 @@ export async function syncAllRuleSets(
   }
 
   return results;
+}
+
+export async function pruneSyncLogs(env: Env, keepLatest = 500): Promise<void> {
+  const db = getDb(env.DB);
+  const latest = await db
+    .select({ id: syncLogs.id })
+    .from(syncLogs)
+    .orderBy(desc(syncLogs.createdAt))
+    .limit(keepLatest);
+
+  if (latest.length < keepLatest) return;
+  const keepIds = latest.map((row) => row.id);
+  await db.delete(syncLogs).where(notInArray(syncLogs.id, keepIds));
 }

@@ -10,11 +10,10 @@ import type {
 } from "@shared/types";
 import { getDb } from "../db";
 import { profiles, proxySources, ruleSets } from "../db/schema";
-import { decryptSecret } from "../security/crypto";
-import { getEncryptionKey, type AuthEnv } from "../security/auth";
+import { getEncryptionKey } from "../security/auth";
 import { getCompiledRuleSet, syncRuleSet } from "../engine/pipeline";
 import { encodeNodesToBase64Subscription, parseStaticProxies } from "../engine/parsers/proxies";
-import { aggregateProxyNodes } from "../engine/subscriptions";
+import { aggregateProxyNodes, decryptProxyPayload } from "../engine/subscriptions";
 import { compileClashConfig, type DecryptedSubscriptionProvider } from "./clash";
 import { compileShadowrocketConfig } from "./shadowrocket";
 
@@ -178,7 +177,7 @@ export async function renderProfileConfig(
 }> {
   const client = options?.overrideClient ?? profile.targetClient;
   const db = getDb(env.DB);
-  const encKey = getEncryptionKey(env as unknown as AuthEnv);
+  const encKey = getEncryptionKey(env);
 
   const attachedSources =
     profile.proxySourceIds.length > 0
@@ -193,7 +192,7 @@ export async function renderProfileConfig(
 
   for (const src of attachedSources) {
     if (!src.enabled) continue;
-    const decrypted = await decryptSecret(src.encryptedPayload, encKey);
+    const decrypted = await decryptProxyPayload(src.encryptedPayload, src.id, encKey);
     if (src.kind === "subscription") {
       subscriptionProviders.push({
         id: src.id,

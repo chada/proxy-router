@@ -10,6 +10,8 @@ const RESERVED_GROUP_NAMES = new Set([
   "COMPATIBLE",
 ]);
 
+const MAX_REGEX_LENGTH = 200;
+
 export interface ProxyGroupValidationErrors {
   name?: string;
   filter?: string;
@@ -21,17 +23,61 @@ export interface ProxyGroupValidationErrors {
   cycle?: string;
 }
 
-export function validateRegexPattern(pattern: string): string | null {
+/**
+ * Checks that a regex pattern is bounded and free of common catastrophic backtracking
+ * (ReDoS) constructs: nested quantifiers, backreferences, and lookarounds.
+ */
+export function isSafeRegexPattern(pattern: string): { safe: boolean; reason?: string } {
   const trimmed = pattern.trim();
-  if (!trimmed) return null;
-  try {
-    const cleaned = trimmed.replace(/^\(\?i\)/, "");
-    const flags = trimmed.startsWith("(?i)") ? "i" : "";
-    new RegExp(cleaned, flags);
-    return null;
-  } catch (err) {
-    return err instanceof Error ? err.message : "正则表达式语法无效";
+  if (!trimmed) return { safe: true };
+  if (trimmed.length > MAX_REGEX_LENGTH) {
+    return { safe: false, reason: `正则表达式长度不能超过 ${MAX_REGEX_LENGTH} 个字符` };
   }
+  if (/[\r\n\0]/.test(trimmed)) {
+    return { safe: false, reason: "正则表达式不能包含换行符或空字符" };
+  }
+
+  const body = trimmed.replace(/^\(\?i\)/, "");
+
+  // Reject backreferences (\1 .. \9)
+  if (/\\[1-9]/.test(body)) {
+    return { safe: false, reason: "出于安全考虑不支持正则反向引用 (\\1-\\9)" };
+  }
+  // Reject lookarounds ((?=...), (?!...), (?<=...), (?<!...))
+  if (/\(\?[=!<]/.test(body)) {
+    return { safe: false, reason: "出于安全考虑不支持正则零宽断言" };
+  }
+  // Reject nested quantifiers such as (a+)+, (.*)*, (\w+){2,}, (a|aa)+
+  if (/\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*?]|\{\d+,?\d*\})/.test(body)) {
+    return { safe: false, reason: "检测到可能导致 ReDoS 的嵌套量词，请简化表达式" };
+  }
+  // Reject adjacent quantifiers like ++, **, +*
+  if (/[+*]{2,}/.test(body)) {
+    return { safe: false, reason: "检测到连续量词，请简化正则表达式" };
+  }
+
+  try {
+    const flags = trimmed.startsWith("(?i)") ? "i" : "";
+    new RegExp(body, flags);
+    return { safe: true };
+  } catch (err) {
+    return { safe: false, reason: err instanceof Error ? err.message : "正则表达式语法无效" };
+  }
+}
+
+export function validateRegexPattern(pattern: string): string | null {
+  const res = isSafeRegexPattern(pattern);
+  return res.safe ? null : res.reason || "正则表达式无效";
+}
+
+export function compileSafeRegex(pattern?: string): RegExp | null {
+  if (!pattern || !pattern.trim()) return null;
+  const check = isSafeRegexPattern(pattern);
+  if (!check.safe) return null;
+  const trimmed = pattern.trim();
+  const body = trimmed.replace(/^\(\?i\)/, "");
+  const flags = trimmed.startsWith("(?i)") ? "i" : "";
+  return new RegExp(body, flags);
 }
 
 export function testNodeMatchesGroupRegex(
@@ -39,23 +85,14 @@ export function testNodeMatchesGroupRegex(
   filter?: string,
   excludeFilter?: string
 ): boolean {
+  const safeName = nodeName.slice(0, 200);
   if (filter && filter.trim()) {
-    try {
-      const cleaned = filter.trim().replace(/^\(\?i\)/, "");
-      const flags = filter.trim().startsWith("(?i)") ? "i" : "";
-      if (!new RegExp(cleaned, flags).test(nodeName)) return false;
-    } catch {
-      return false;
-    }
+    const incRe = compileSafeRegex(filter);
+    if (!incRe || !incRe.test(safeName)) return false;
   }
   if (excludeFilter && excludeFilter.trim()) {
-    try {
-      const cleaned = excludeFilter.trim().replace(/^\(\?i\)/, "");
-      const flags = excludeFilter.trim().startsWith("(?i)") ? "i" : "";
-      if (new RegExp(cleaned, flags).test(nodeName)) return false;
-    } catch {
-      return false;
-    }
+    const excRe = compileSafeRegex(excludeFilter);
+    if (excRe && excRe.test(safeName)) return false;
   }
   return true;
 }
@@ -116,11 +153,12 @@ export function validateProxyGroup(
   const errors: ProxyGroupValidationErrors = {};
   const trimmedName = candidate.name.trim();
 
-  // 1. Name rules
   if (!trimmedName) {
     errors.name = "请输入策略组名称（例如 AI-US、HK、Auto）。";
   } else if (trimmedName.length > 60) {
     errors.name = "策略组名称长度不能超过 60 个字符。";
+  } else if (/[\r\n\0]/.test(trimmedName)) {
+    errors.name = "策略组名称不能包含换行符或控制字符。";
   } else if (trimmedName.includes(",")) {
     errors.name = "策略组名称不能包含英文逗号 (,)，否则会破坏 Clash/Shadowrocket 规则语法。";
   } else if (RESERVED_GROUP_NAMES.has(trimmedName.toUpperCase())) {
@@ -134,17 +172,15 @@ export function validateProxyGroup(
     }
   }
 
-  // 2. Regex validation
   const filterErr = validateRegexPattern(candidate.filter ?? "");
   if (filterErr) {
-    errors.filter = `包含正则语法无效：${filterErr}`;
+    errors.filter = `包含正则无效：${filterErr}`;
   }
   const excludeErr = validateRegexPattern(candidate.excludeFilter ?? "");
   if (excludeErr) {
-    errors.excludeFilter = `排除正则语法无效：${excludeErr}`;
+    errors.excludeFilter = `排除正则无效：${excludeErr}`;
   }
 
-  // 3. Health-check fields for url-test / fallback / load-balance
   const needsHealthCheck = candidate.type !== "select";
   if (needsHealthCheck) {
     const rawUrl = (candidate.url ?? "").trim();
@@ -174,7 +210,6 @@ export function validateProxyGroup(
     }
   }
 
-  // 4. Member completeness check
   const hasExplicitMembers = (candidate.proxies ?? []).length > 0;
   const hasDynamicSelection =
     Boolean(candidate.includeAllProxies) ||
@@ -186,7 +221,6 @@ export function validateProxyGroup(
       "请至少选择一个节点/下级策略组，或开启「自动引入全部节点」/设置订阅源与正则筛选。";
   }
 
-  // 5. Cycle detection
   if (!errors.name) {
     const cycle = detectProxyGroupCycle(candidate, allGroups, editingIndex);
     if (cycle) {

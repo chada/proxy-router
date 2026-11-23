@@ -1,14 +1,23 @@
 # Copy this file to .dev.vars for local development.
 # In production, set secrets via `wrangler secret put <NAME>`.
 
-# Admin dashboard password (required for login)
+# Admin dashboard password (required)
 ADMIN_PASSWORD=change-me-in-production
 
-# 32+ char random string used for AES-GCM encryption of stored proxy URLs/secrets
+# 32+ char random string used for AES-256-GCM (HKDF) encryption of stored proxy URLs & KV cache (required, >=16 chars)
 ENCRYPTION_KEY=dev-encryption-key-replace-with-32-plus-random-chars
 
-# Random string used to sign admin session JWT cookies
-SESSION_SECRET=dev-session-secret-replace-with-random-string
+# 32+ char random string used to sign admin session JWT cookies (required, >=16 chars)
+SESSION_SECRET=dev-session-secret-replace-with-32-plus-random-chars
 
-# Optional: set to "true" if protecting /api/* behind Cloudflare Access Zero Trust
+# Optional: canonical public origin for Shadowrocket update-url (e.g. https://proxy.example.com)
+# PUBLIC_BASE_URL=https://proxy.example.com
+
+# Optional: dedicated high-entropy API token (>=24 chars) for headless automation (never reuses ADMIN_PASSWORD)
+# API_TOKEN=
+
+# Optional: Cloudflare Access Zero Trust verification (ALL three required if TRUST_CF_ACCESS=true)
 # TRUST_CF_ACCESS=false
+# CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-application-aud-tag
+# CF_ACCESS_ALLOWED_EMAILS=admin@example.com

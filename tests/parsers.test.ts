@@ -114,9 +114,16 @@ describe("Static Proxy URI & YAML Parser", () => {
     expect(nodes[1]).toMatchObject({
       name: "[AI] JP-Hy2",
       type: "hysteria2",
-      "skip-cert-verify": true,
       "dialer-proxy": "HK",
     });
+    expect(nodes[1]["skip-cert-verify"]).toBeUndefined();
+
+    const insecureNodes = parseStaticProxies(uris, {
+      prefix: "[AI] ",
+      dialerProxy: "HK",
+      allowInsecure: true,
+    });
+    expect(insecureNodes[1]["skip-cert-verify"]).toBe(true);
     expect(nodes[2]).toMatchObject({
       name: "[AI] SG-Trojan",
       type: "trojan",

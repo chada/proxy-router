@@ -1,5 +1,6 @@
 import YAML from "yaml";
 import type { ParserType, RuleEntry, RuleType } from "@shared/types";
+import { isSafeRegexPattern } from "@shared/proxyGroupValidation";
 
 const KNOWN_RULE_TYPES = new Set<RuleType>([
   "DOMAIN",
@@ -19,6 +20,7 @@ const IP_LIKE_TYPES = new Set<RuleType>(["IP-CIDR", "IP-CIDR6", "IP-ASN", "GEOIP
 
 const IPV4_CIDR_RE = /^\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?$/;
 const IPV6_CIDR_RE = /^[0-9a-fA-F:]+(?:\/\d{1,3})?$/;
+const MAX_RULE_VALUE_LEN = 256;
 
 function stripInlineComment(line: string): string {
   const hashIdx = line.indexOf(" #");
@@ -28,8 +30,35 @@ function stripInlineComment(line: string): string {
   return line.trim();
 }
 
+function isSafeRuleValue(type: RuleType, value: string): boolean {
+  if (!value || value.length > MAX_RULE_VALUE_LEN) return false;
+  // Block CRLF / null bytes that could inject INI sections or YAML directives
+  if (/[\r\n\0]/.test(value)) return false;
+  // Non-regex values must never contain commas (CSV delimiter in Clash/Shadowrocket)
+  if (type !== "DOMAIN-REGEX" && value.includes(",")) return false;
+
+  switch (type) {
+    case "IP-ASN":
+      return /^\d{1,10}$/.test(value);
+    case "DST-PORT":
+      return /^\d{1,5}(?:-\d{1,5})?$/.test(value);
+    case "IP-CIDR":
+      return IPV4_CIDR_RE.test(value);
+    case "IP-CIDR6":
+      return value.includes(":") && IPV6_CIDR_RE.test(value);
+    case "GEOIP":
+      return /^[A-Z0-9_-]{2,16}$/i.test(value);
+    case "GEOSITE":
+      return /^[a-z0-9@!._-]{1,64}$/i.test(value);
+    case "DOMAIN-REGEX":
+      return isSafeRegexPattern(value).safe;
+    default:
+      return true;
+  }
+}
+
 export function normalizeRuleEntry(entry: RuleEntry): RuleEntry {
-  let value = entry.value.trim();
+  let value = entry.value.replace(/[\r\n\0]+/g, "").trim();
   if (
     entry.type === "DOMAIN" ||
     entry.type === "DOMAIN-SUFFIX" ||
@@ -48,8 +77,8 @@ export function normalizeRuleEntry(entry: RuleEntry): RuleEntry {
     type: entry.type,
     value,
     noResolve: IP_LIKE_TYPES.has(entry.type) ? (entry.noResolve ?? true) : false,
-    group: entry.group,
-    source: entry.source,
+    group: entry.group?.replace(/[\r\n\0]+/g, " "),
+    source: entry.source?.replace(/[\r\n\0]+/g, " "),
   };
 }
 
@@ -63,26 +92,23 @@ export function ruleEntryKey(type: RuleType, value: string): string {
   return `${type}|${normalizedValue}`;
 }
 
-/**
- * Parse a single classical rule line (e.g. "DOMAIN-SUFFIX,openai.com" or "IP-CIDR,1.2.3.4/32,no-resolve"
- * or "DOMAIN-SUFFIX,openai.com,PROXY" or Clash domain-behavior "+.openai.com").
- */
 export function parseClassicalLine(
   rawLine: string,
   meta?: { group?: string; source?: string }
 ): RuleEntry | null {
+  // Reject multiline strings outright to prevent YAML/INI section injection
+  if (/[\r\n\0]/.test(rawLine)) return null;
+
   const cleaned = stripInlineComment(rawLine).replace(/^-\s*/, "").replace(/^['"]|['"]$/g, "").trim();
   if (!cleaned || cleaned.startsWith("#") || cleaned.startsWith("//") || cleaned.startsWith(";")) {
     return null;
   }
 
-  // Classical comma-separated rule: TYPE,VALUE[,POLICY][,no-resolve]
   if (cleaned.includes(",")) {
     const parts = cleaned.split(",").map((p) => p.trim()).filter(Boolean);
     if (parts.length < 2) return null;
 
     let rawType = parts[0].toUpperCase();
-    // Normalize Shadowrocket / Surge aliases
     if (rawType === "DEST-PORT") rawType = "DST-PORT";
     if (rawType === "HOST") rawType = "DOMAIN";
     if (rawType === "HOST-SUFFIX") rawType = "DOMAIN-SUFFIX";
@@ -93,7 +119,7 @@ export function parseClassicalLine(
     }
     const type = rawType as RuleType;
     const value = parts[1];
-    if (!value) return null;
+    if (!isSafeRuleValue(type, value)) return null;
 
     const rest = parts.slice(2).map((p) => p.toLowerCase());
     const hasNoResolve = rest.includes("no-resolve");
@@ -107,10 +133,9 @@ export function parseClassicalLine(
     });
   }
 
-  // Domain-behavior / IP-CIDR-behavior shorthand lines
   if (cleaned.startsWith("+.") || cleaned.startsWith(".")) {
     const domain = cleaned.replace(/^\+?\./, "");
-    if (!domain) return null;
+    if (!isSafeRuleValue("DOMAIN-SUFFIX", domain)) return null;
     return normalizeRuleEntry({
       type: "DOMAIN-SUFFIX",
       value: domain,
@@ -139,7 +164,6 @@ export function parseClassicalLine(
     });
   }
 
-  // Plain domain
   if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleaned)) {
     return normalizeRuleEntry({
       type: "DOMAIN",
@@ -158,7 +182,7 @@ export function parseClashYaml(
 ): RuleEntry[] {
   const entries: RuleEntry[] = [];
   try {
-    const parsed = YAML.parse(content) as unknown;
+    const parsed = YAML.parse(content, { maxAliasCount: 25 }) as unknown;
     if (parsed && typeof parsed === "object" && "payload" in parsed) {
       const payload = (parsed as { payload?: unknown }).payload;
       if (Array.isArray(payload)) {
@@ -181,7 +205,7 @@ export function parseClashYaml(
       return entries;
     }
   } catch {
-    // Fallback to line-by-line parser for malformed YAML comments
+    // Fallback to line-by-line parser
   }
 
   return parseListText(content, meta);
@@ -210,22 +234,29 @@ export function parseDomainListCommunity(
     const noComment = rawLine.split("#")[0]?.trim() ?? "";
     if (!noComment) continue;
 
-    // Strip v2fly attributes like @cn, @!cn
     const token = noComment.split(/\s+/)[0];
     if (!token || token.startsWith("include:")) continue;
 
     if (token.startsWith("full:")) {
       const val = token.slice(5).trim();
-      if (val) entries.push(normalizeRuleEntry({ type: "DOMAIN", value: val, ...meta }));
+      if (isSafeRuleValue("DOMAIN", val)) {
+        entries.push(normalizeRuleEntry({ type: "DOMAIN", value: val, ...meta }));
+      }
     } else if (token.startsWith("domain:")) {
       const val = token.slice(7).trim();
-      if (val) entries.push(normalizeRuleEntry({ type: "DOMAIN-SUFFIX", value: val, ...meta }));
+      if (isSafeRuleValue("DOMAIN-SUFFIX", val)) {
+        entries.push(normalizeRuleEntry({ type: "DOMAIN-SUFFIX", value: val, ...meta }));
+      }
     } else if (token.startsWith("keyword:")) {
       const val = token.slice(8).trim();
-      if (val) entries.push(normalizeRuleEntry({ type: "DOMAIN-KEYWORD", value: val, ...meta }));
+      if (isSafeRuleValue("DOMAIN-KEYWORD", val)) {
+        entries.push(normalizeRuleEntry({ type: "DOMAIN-KEYWORD", value: val, ...meta }));
+      }
     } else if (token.startsWith("regexp:")) {
       const val = token.slice(7).trim();
-      if (val) entries.push(normalizeRuleEntry({ type: "DOMAIN-REGEX", value: val, ...meta }));
+      if (isSafeRuleValue("DOMAIN-REGEX", val)) {
+        entries.push(normalizeRuleEntry({ type: "DOMAIN-REGEX", value: val, ...meta }));
+      }
     } else if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(token)) {
       entries.push(normalizeRuleEntry({ type: "DOMAIN-SUFFIX", value: token, ...meta }));
     }
@@ -271,9 +302,6 @@ const RULE_TYPE_SORT_ORDER: Record<RuleType, number> = {
   GEOIP: 11,
 };
 
-/**
- * Merge parsed rule entries, apply include/exclude patches, deduplicate, and sort deterministically.
- */
 export function mergeAndPatchRules(entries: RuleEntry[], patches: PatchItem[]): RuleEntry[] {
   const excludedKeys = new Set<string>();
   const includedEntries: RuleEntry[] = [];
@@ -281,7 +309,7 @@ export function mergeAndPatchRules(entries: RuleEntry[], patches: PatchItem[]): 
   for (const patch of patches) {
     if (patch.action === "exclude") {
       excludedKeys.add(ruleEntryKey(patch.ruleType, patch.value));
-    } else if (patch.action === "include") {
+    } else if (patch.action === "include" && isSafeRuleValue(patch.ruleType, patch.value)) {
       includedEntries.push(
         normalizeRuleEntry({
           type: patch.ruleType,
@@ -296,6 +324,7 @@ export function mergeAndPatchRules(entries: RuleEntry[], patches: PatchItem[]): 
 
   const deduped = new Map<string, RuleEntry>();
   for (const entry of [...entries, ...includedEntries]) {
+    if (!isSafeRuleValue(entry.type, entry.value)) continue;
     const normalized = normalizeRuleEntry(entry);
     const key = ruleEntryKey(normalized.type, normalized.value);
     if (excludedKeys.has(key)) continue;

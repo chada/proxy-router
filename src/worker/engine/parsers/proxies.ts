@@ -1,5 +1,6 @@
 import YAML from "yaml";
 import type { ClashProxyNode, SubscriptionUserinfo } from "@shared/types";
+import { compileSafeRegex } from "@shared/proxyGroupValidation";
 
 function decodeBase64Safe(input: string): string {
   const normalized = input.trim().replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
@@ -34,14 +35,7 @@ function formatHostForUrl(host: string): string {
 }
 
 export function compileRegexSafe(pattern?: string): RegExp | null {
-  if (!pattern || !pattern.trim()) return null;
-  try {
-    const cleaned = pattern.trim().replace(/^\(\?i\)/, "");
-    const flags = pattern.trim().startsWith("(?i)") ? "i" : "";
-    return new RegExp(cleaned, flags);
-  } catch {
-    return null;
-  }
+  return compileSafeRegex(pattern);
 }
 
 function parseVlessUri(uri: string): ClashProxyNode | null {
@@ -301,12 +295,60 @@ function isClashProxyNode(value: unknown): value is ClashProxyNode {
   );
 }
 
-function normalizeClashNode(raw: ClashProxyNode): ClashProxyNode {
+const ALLOWED_CLASH_PROXY_KEYS = new Set([
+  "name",
+  "type",
+  "server",
+  "port",
+  "uuid",
+  "password",
+  "username",
+  "cipher",
+  "alterId",
+  "udp",
+  "tls",
+  "sni",
+  "servername",
+  "network",
+  "flow",
+  "alpn",
+  "client-fingerprint",
+  "fingerprint",
+  "ws-opts",
+  "grpc-opts",
+  "h2-opts",
+  "http-opts",
+  "reality-opts",
+  "plugin",
+  "plugin-opts",
+  "obfs",
+  "obfs-password",
+  "ports",
+  "up",
+  "down",
+  "congestion-controller",
+  "udp-relay-mode",
+  "disable-sni",
+  "reduce-rtt",
+  "dialer-proxy",
+  "tfo",
+  "mptcp",
+  "ip-version",
+  "skip-cert-verify",
+]);
+
+function normalizeClashNode(raw: ClashProxyNode, allowInsecure = false): ClashProxyNode {
+  const sanitized: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!ALLOWED_CLASH_PROXY_KEYS.has(k)) continue;
+    if (k === "skip-cert-verify" && !allowInsecure) continue;
+    sanitized[k] = v;
+  }
   return {
-    ...raw,
-    name: String(raw.name).trim(),
-    type: String(raw.type).trim().toLowerCase(),
-    server: String(raw.server).trim(),
+    ...sanitized,
+    name: String(raw.name).replace(/[\r\n\0]+/g, " ").trim().slice(0, 200),
+    type: String(raw.type).replace(/[\r\n\0]+/g, "").trim().toLowerCase(),
+    server: String(raw.server).replace(/[\r\n\0]+/g, "").trim(),
     port: Number(raw.port),
   };
 }
@@ -315,6 +357,7 @@ export interface ProxyParseOptions {
   prefix?: string;
   dialerProxy?: string;
   excludePattern?: string;
+  allowInsecure?: boolean;
 }
 
 function applyNodeOptions(nodes: ClashProxyNode[], options?: ProxyParseOptions): ClashProxyNode[] {
@@ -322,10 +365,10 @@ function applyNodeOptions(nodes: ClashProxyNode[], options?: ProxyParseOptions):
   const result: ClashProxyNode[] = [];
 
   for (const node of nodes) {
-    if (excludeRe && excludeRe.test(node.name)) continue;
-    const next = normalizeClashNode(node);
+    const next = normalizeClashNode(node, Boolean(options?.allowInsecure));
+    if (excludeRe && excludeRe.test(next.name)) continue;
     if (options?.prefix && !next.name.startsWith(options.prefix)) {
-      next.name = `${options.prefix}${next.name}`;
+      next.name = `${options.prefix}${next.name}`.slice(0, 200);
     }
     if (options?.dialerProxy) {
       next["dialer-proxy"] = options.dialerProxy;
@@ -386,7 +429,7 @@ export function parseSubscriptionPayload(
 
   // 3) Clash / Mihomo YAML
   try {
-    const parsed = YAML.parse(trimmed) as unknown;
+    const parsed = YAML.parse(trimmed, { maxAliasCount: 25 }) as unknown;
     if (parsed && typeof parsed === "object") {
       if ("proxies" in parsed && Array.isArray((parsed as { proxies: unknown }).proxies)) {
         for (const item of (parsed as { proxies: unknown[] }).proxies) {
@@ -585,15 +628,17 @@ export function encodeNodesToBase64Subscription(nodes: ClashProxyNode[]): {
   };
 }
 
+const MAX_USERINFO_VALUE = 1e15; // 1 PB upper bound to prevent Infinity overflow
+
 export function parseSubscriptionUserinfo(header: string | null | undefined): SubscriptionUserinfo | null {
-  if (!header) return null;
+  if (!header || header.length > 512) return null;
   const info: SubscriptionUserinfo = {};
   let found = false;
   for (const part of header.split(";")) {
     const [k, v] = part.split("=").map((s) => s.trim());
-    if (!k || !v) continue;
+    if (!k || !v || !/^\d{1,16}$/.test(v)) continue;
     const num = Number(v);
-    if (!Number.isFinite(num)) continue;
+    if (!Number.isSafeInteger(num) || num < 0 || num > MAX_USERINFO_VALUE) continue;
     const key = k.toLowerCase();
     if (key === "upload" || key === "download" || key === "total" || key === "expire") {
       info[key] = num;
@@ -613,9 +658,9 @@ export function mergeSubscriptionUserinfoHeaders(headers: Array<string | null | 
   let expire: number | undefined;
 
   for (const item of parsed) {
-    upload += item.upload ?? 0;
-    download += item.download ?? 0;
-    total += item.total ?? 0;
+    upload = Math.min(Number.MAX_SAFE_INTEGER, upload + (item.upload ?? 0));
+    download = Math.min(Number.MAX_SAFE_INTEGER, download + (item.download ?? 0));
+    total = Math.min(Number.MAX_SAFE_INTEGER, total + (item.total ?? 0));
     if (item.expire && item.expire > 0) {
       expire = expire === undefined ? item.expire : Math.min(expire, item.expire);
     }

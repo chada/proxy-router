@@ -39,6 +39,26 @@ export type ProxyGroupType = (typeof PROXY_GROUP_TYPES)[number];
 export const PROXY_SOURCE_KINDS = ["subscription", "static"] as const;
 export type ProxySourceKind = (typeof PROXY_SOURCE_KINDS)[number];
 
+export const SAFE_SLUG_REGEX = /^[a-z0-9][a-z0-9-_]{1,63}$/;
+
+const singleLineString = (maxLen: number) =>
+  z
+    .string()
+    .max(maxLen)
+    .refine((v) => !/[\r\n\0]/.test(v), "不能包含换行符或控制字符");
+
+const httpUrlSchema = z
+  .string()
+  .max(2048)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "必须是合法的 http:// 或 https:// URL");
+
 export interface RuleEntry {
   type: RuleType;
   value: string;
@@ -68,27 +88,27 @@ export const RuleSetCreateSchema = z.object({
     .string()
     .min(2)
     .max(64)
-    .regex(/^[a-z0-9][a-z0-9-_]*$/, "Slug 仅允许小写字母、数字、连字符和下划线"),
-  name: z.string().min(1).max(80),
-  category: z.string().min(1).max(40).default("custom"),
-  description: z.string().max(300).default(""),
+    .regex(SAFE_SLUG_REGEX, "Slug 仅允许小写字母、数字、连字符和下划线"),
+  name: singleLineString(80).pipe(z.string().min(1)),
+  category: singleLineString(40).pipe(z.string().min(1)).default("custom"),
+  description: singleLineString(300).default(""),
 });
 
 export const RuleSourceSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: singleLineString(80).pipe(z.string().min(1)),
   parserType: z.enum(PARSER_TYPES),
-  url: z.string().url().optional().or(z.literal("")),
-  inlineContent: z.string().optional().default(""),
-  groupName: z.string().max(40).default("Core"),
+  url: httpUrlSchema.optional().or(z.literal("")),
+  inlineContent: z.string().max(512 * 1024).optional().default(""),
+  groupName: singleLineString(40).default("Core"),
   enabled: z.boolean().default(true),
 });
 
 export const RulePatchSchema = z.object({
   action: z.enum(["include", "exclude"]),
   ruleType: z.enum(RULE_TYPES),
-  value: z.string().min(1).max(256),
+  value: singleLineString(256).pipe(z.string().min(1)),
   noResolve: z.boolean().default(false),
-  comment: z.string().max(200).default(""),
+  comment: singleLineString(200).default(""),
 });
 
 export const LOAD_BALANCE_STRATEGIES = [
@@ -99,20 +119,17 @@ export const LOAD_BALANCE_STRATEGIES = [
 export type LoadBalanceStrategy = (typeof LOAD_BALANCE_STRATEGIES)[number];
 
 export const ProxyGroupConfigSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "策略组名称不能为空")
-    .max(60, "策略组名称最多 60 个字符")
+  name: singleLineString(60)
+    .pipe(z.string().trim().min(1, "策略组名称不能为空"))
     .refine((v) => !v.includes(","), "策略组名称不能包含英文逗号 (,)"),
   type: z.enum(PROXY_GROUP_TYPES).default("select"),
-  proxies: z.array(z.string()).default([]),
-  useProviders: z.array(z.string()).default([]),
-  sourceIds: z.array(z.string()).optional().default([]),
+  proxies: z.array(singleLineString(200)).max(500).default([]),
+  useProviders: z.array(singleLineString(80)).max(50).default([]),
+  sourceIds: z.array(singleLineString(64)).max(50).optional().default([]),
   includeAllProxies: z.boolean().default(false),
-  filter: z.string().optional().default(""),
-  excludeFilter: z.string().optional().default(""),
-  url: z.string().url().optional().default("https://www.gstatic.com/generate_204"),
+  filter: singleLineString(200).optional().default(""),
+  excludeFilter: singleLineString(200).optional().default(""),
+  url: httpUrlSchema.optional().default("https://www.gstatic.com/generate_204"),
   interval: z.number().int().min(30).max(86400).optional().default(300),
   tolerance: z.number().int().min(0).max(2000).optional().default(50),
   strategy: z.enum(LOAD_BALANCE_STRATEGIES).optional(),
@@ -123,14 +140,16 @@ export const ProxyGroupConfigSchema = z.object({
 export type ProxyGroupConfig = z.infer<typeof ProxyGroupConfigSchema>;
 
 export const RoutingRuleItemSchema = z.object({
-  id: z.string().min(1),
+  id: singleLineString(64).pipe(z.string().min(1)),
   kind: z.enum(["ruleset", "inline", "geoip", "geosite"]),
-  ruleSetSlug: z.string().optional(),
+  ruleSetSlug: z.string().regex(SAFE_SLUG_REGEX, "规则集 slug 格式无效").optional(),
   ruleType: z.enum(RULE_TYPES).optional(),
-  value: z.string().optional(),
+  value: singleLineString(256).optional(),
   noResolve: z.boolean().optional().default(false),
-  policy: z.string().min(1).max(60),
-  comment: z.string().max(200).optional().default(""),
+  policy: singleLineString(60)
+    .pipe(z.string().min(1))
+    .refine((v) => !v.includes(","), "策略名称不能包含逗号"),
+  comment: singleLineString(200).optional().default(""),
   enabled: z.boolean().default(true),
 });
 
@@ -145,10 +164,11 @@ export const ClashClientPresetSchema = z.object({
   enableDns: z.boolean().default(true),
   ipv6: z.boolean().default(false),
   mixedPort: z.number().int().min(1024).max(65535).default(7890),
-  allowLan: z.boolean().default(true),
-  externalController: z.string().default("127.0.0.1:9090"),
+  allowLan: z.boolean().default(false),
+  externalController: singleLineString(120).default(""),
+  controllerSecret: singleLineString(128).optional().default(""),
   dnsMode: z.enum(["fake-ip", "redir-host"]).default("fake-ip"),
-  extraFakeIpFilters: z.array(z.string()).default([]),
+  extraFakeIpFilters: z.array(singleLineString(128)).max(200).default([]),
 });
 
 export type ClashClientPreset = z.infer<typeof ClashClientPresetSchema>;
@@ -158,15 +178,13 @@ export const ShadowrocketClientPresetSchema = z.object({
   policyMode: z.enum(["simple", "proxy-groups"]).default("simple"),
   bypassSystem: z.boolean().default(true),
   ipv6: z.boolean().default(false),
-  dnsServer: z
-    .string()
-    .default("https://dns.alidns.com/dns-query, 223.5.5.5, 119.29.29.29"),
-  fallbackDnsServer: z.string().default("system"),
-  skipProxy: z
-    .string()
-    .default(
-      "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.1, localhost, *.local, captive.apple.com"
-    ),
+  dnsServer: singleLineString(300).default(
+    "https://dns.alidns.com/dns-query, 223.5.5.5, 119.29.29.29"
+  ),
+  fallbackDnsServer: singleLineString(200).default("system"),
+  skipProxy: singleLineString(500).default(
+    "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.1, localhost, *.local, captive.apple.com"
+  ),
   includeUpdateUrl: z.boolean().default(true),
   mitmEnabled: z.boolean().default(false),
 });
@@ -174,26 +192,29 @@ export const ShadowrocketClientPresetSchema = z.object({
 export type ShadowrocketClientPreset = z.infer<typeof ShadowrocketClientPresetSchema>;
 
 export const ProxySourceCreateSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: singleLineString(80).pipe(z.string().min(1)),
   kind: z.enum(PROXY_SOURCE_KINDS),
   /** Subscription URL (when kind === 'subscription') or raw proxy URI / Clash YAML (when kind === 'static') */
-  payload: z.string().min(1),
+  payload: z.string().min(1).max(256 * 1024),
   providerInterval: z.number().int().min(300).max(604800).default(3600),
-  healthCheckUrl: z.string().url().default("https://www.gstatic.com/generate_204"),
-  prefix: z.string().max(30).default(""),
-  dialerProxy: z.string().max(60).default(""),
-  excludePattern: z.string().max(200).default(""),
+  healthCheckUrl: httpUrlSchema.default("https://www.gstatic.com/generate_204"),
+  prefix: singleLineString(30).default(""),
+  dialerProxy: singleLineString(60).default(""),
+  excludePattern: singleLineString(200).default(""),
   enabled: z.boolean().default(true),
 });
 
 export const ProfileCreateSchema = z.object({
-  name: z.string().min(1).max(80),
-  description: z.string().max(300).default(""),
+  name: singleLineString(80).pipe(z.string().min(1)),
+  description: singleLineString(300).default(""),
   targetClient: z.enum(TARGET_CLIENTS),
-  finalPolicy: z.string().min(1).max(60).default("PROXY"),
-  proxySourceIds: z.array(z.string()).default([]),
-  proxyGroups: z.array(ProxyGroupConfigSchema).default([]),
-  routingRules: z.array(RoutingRuleItemSchema).default([]),
+  finalPolicy: singleLineString(60)
+    .pipe(z.string().min(1))
+    .refine((v) => !v.includes(","), "兜底策略不能包含逗号")
+    .default("PROXY"),
+  proxySourceIds: z.array(singleLineString(64)).max(50).default([]),
+  proxyGroups: z.array(ProxyGroupConfigSchema).max(100).default([]),
+  routingRules: z.array(RoutingRuleItemSchema).max(500).default([]),
   clashPreset: ClashClientPresetSchema.optional(),
   shadowrocketPreset: ShadowrocketClientPresetSchema.optional(),
   enabled: z.boolean().default(true),

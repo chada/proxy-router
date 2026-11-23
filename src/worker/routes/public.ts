@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { eq, sql } from "drizzle-orm";
 import type { TargetClient } from "@shared/types";
 import { getDb } from "../db";
-import { profiles, ruleSets } from "../db/schema";
-import { getCompiledRuleSet, syncRuleSet } from "../engine/pipeline";
+import { profiles } from "../db/schema";
+import { getCompiledRuleSet } from "../engine/pipeline";
 import { compileClashRuleSetYaml } from "../compilers/clash";
 import { compileShadowrocketRuleSetList } from "../compilers/shadowrocket";
 import {
@@ -12,32 +12,35 @@ import {
   renderProfileNodesSubscription,
 } from "../compilers/renderProfile";
 
+const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9-_]{1,63}$/;
+
 export const publicRoutes = new Hono<{ Bindings: Env }>();
 
 /**
  * Public Clash / Mihomo rule-provider endpoint:
  * GET /rules/clash/:slug.yaml?behavior=classical|domain|ipcidr&stripProcess=1
+ * Never triggers upstream fetches on cache miss (prevents unauthenticated DoS amplification).
  */
 publicRoutes.get("/rules/clash/:file", async (c) => {
   const rawFile = c.req.param("file");
-  const slug = rawFile.replace(/\.(yaml|yml|txt|list)$/i, "");
+  const slug = rawFile.replace(/\.(yaml|yml|txt|list)$/i, "").toLowerCase();
+  if (!SAFE_SLUG_RE.test(slug)) {
+    return c.text("# Invalid ruleset identifier\npayload: []\n", 400, {
+      "Cache-Control": "public, max-age=60",
+    });
+  }
+
   const behaviorParam = c.req.query("behavior");
   const behavior =
     behaviorParam === "domain" || behaviorParam === "ipcidr" ? behaviorParam : "classical";
   const stripProcessName = c.req.query("stripProcess") === "1";
 
-  let compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
+  const compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
   if (!compiled) {
-    const db = getDb(c.env.DB);
-    const [row] = await db.select().from(ruleSets).where(eq(ruleSets.slug, slug)).limit(1);
-    if (!row) {
-      return c.text(`# RuleSet "${slug}" not found\npayload: []\n`, 404);
-    }
-    await syncRuleSet(c.env, row.id, "manual");
-    compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
-    if (!compiled) {
-      return c.text(`# RuleSet "${slug}" failed to compile\npayload: []\n`, 503);
-    }
+    return c.text("# RuleSet not compiled yet; please sync from admin panel or wait for cron\npayload: []\n", 503, {
+      "Retry-After": "60",
+      "Cache-Control": "no-store",
+    });
   }
 
   const yamlText = compileClashRuleSetYaml(compiled, { behavior, stripProcessName });
@@ -54,20 +57,19 @@ publicRoutes.get("/rules/clash/:file", async (c) => {
  */
 publicRoutes.get("/rules/shadowrocket/:file", async (c) => {
   const rawFile = c.req.param("file");
-  const slug = rawFile.replace(/\.(list|txt|conf)$/i, "");
+  const slug = rawFile.replace(/\.(list|txt|conf)$/i, "").toLowerCase();
+  if (!SAFE_SLUG_RE.test(slug)) {
+    return c.text("# Invalid ruleset identifier\n", 400, {
+      "Cache-Control": "public, max-age=60",
+    });
+  }
 
-  let compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
+  const compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
   if (!compiled) {
-    const db = getDb(c.env.DB);
-    const [row] = await db.select().from(ruleSets).where(eq(ruleSets.slug, slug)).limit(1);
-    if (!row) {
-      return c.text(`# RuleSet "${slug}" not found\n`, 404);
-    }
-    await syncRuleSet(c.env, row.id, "manual");
-    compiled = await getCompiledRuleSet(c.env.RULE_CACHE, slug);
-    if (!compiled) {
-      return c.text(`# RuleSet "${slug}" failed to compile\n`, 503);
-    }
+    return c.text("# RuleSet not compiled yet; please sync from admin panel or wait for cron\n", 503, {
+      "Retry-After": "60",
+      "Cache-Control": "no-store",
+    });
   }
 
   const listText = compileShadowrocketRuleSetList(compiled);
@@ -83,6 +85,10 @@ async function handleProfileSubscription(
   token: string,
   filenameHint?: string
 ) {
+  if (!token || token.length < 16 || token.length > 128) {
+    return c.text("Profile not found", 404);
+  }
+
   const db = getDb(c.env.DB);
   const [row] = await db.select().from(profiles).where(eq(profiles.token, token)).limit(1);
   if (!row || !row.enabled) {
@@ -91,7 +97,7 @@ async function handleProfileSubscription(
 
   const profile = parseProfileRow(row);
   const url = new URL(c.req.url);
-  const origin = url.origin;
+  const canonicalOrigin = (c.env.PUBLIC_BASE_URL || url.origin).replace(/\/+$/, "");
   const formatQuery = c.req.query("format");
 
   // Unified Base64 node subscription for Shadowrocket / V2Ray clients
@@ -147,12 +153,19 @@ async function handleProfileSubscription(
     if (ua.includes("shadowrocket")) overrideClient = "shadowrocket";
   }
 
-  const rendered = await renderProfileConfig(c.env, profile, origin, {
+  const effectiveClient = overrideClient ?? profile.targetClient;
+  const canonicalExt =
+    effectiveClient === "shadowrocket"
+      ? "shadowrocket.conf"
+      : effectiveClient === "openclash"
+        ? "openclash.yaml"
+        : "clash.yaml";
+
+  const rendered = await renderProfileConfig(c.env, profile, canonicalOrigin, {
     overrideClient,
-    updateUrl: url.toString(),
+    updateUrl: `${canonicalOrigin}/sub/${profile.token}/${canonicalExt}`,
   });
 
-  // Track fetch count asynchronously without blocking client response
   const nowIso = new Date().toISOString();
   c.executionCtx.waitUntil(
     db

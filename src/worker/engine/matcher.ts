@@ -1,4 +1,5 @@
 import type { CompiledRuleSetPayload, RoutingRuleItem, RuleEntry, RuleMatchResult } from "@shared/types";
+import { compileSafeRegex } from "@shared/proxyGroupValidation";
 
 function ipv4ToInt(ip: string): number | null {
   const parts = ip.split(".");
@@ -26,7 +27,7 @@ function matchIpv4Cidr(ip: string, cidr: string): boolean {
 }
 
 function normalizeQuery(raw: string): { host: string; isIpv4: boolean; isIpv6: boolean } {
-  let cleaned = raw.trim();
+  let cleaned = raw.trim().slice(0, 256);
   try {
     if (cleaned.includes("://")) {
       cleaned = new URL(cleaned).hostname;
@@ -58,13 +59,11 @@ export function matchRuleEntry(
       );
     case "DOMAIN-KEYWORD":
       return !target.isIpv4 && !target.isIpv6 && target.host.includes(val);
-    case "DOMAIN-REGEX":
+    case "DOMAIN-REGEX": {
       if (target.isIpv4 || target.isIpv6) return false;
-      try {
-        return new RegExp(entry.value, "i").test(target.host);
-      } catch {
-        return false;
-      }
+      const re = compileSafeRegex(`(?i)${entry.value.replace(/^\(\?i\)/, "")}`);
+      return re ? re.test(target.host) : false;
+    }
     case "IP-CIDR":
       return target.isIpv4 && matchIpv4Cidr(target.host, entry.value);
     case "IP-CIDR6":

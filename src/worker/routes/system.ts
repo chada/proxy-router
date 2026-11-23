@@ -40,7 +40,8 @@ systemRoutes.post("/seed", async (c) => {
 });
 
 systemRoutes.post("/sync-all", async (c) => {
-  const results = await syncAllRuleSets(c.env, "manual");
+  const ownOrigin = new URL(c.req.url).origin;
+  const results = await syncAllRuleSets(c.env, "manual", ownOrigin);
   return c.json({
     ok: true,
     total: results.length,

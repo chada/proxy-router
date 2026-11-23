@@ -12,24 +12,25 @@ interface QrModalProps {
   onClose: () => void;
 }
 
+function toUtf8Base64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 export function QrModal({ open, title, url, client, mode = "config", onClose }: QrModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [svgMarkup, setSvgMarkup] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
   const [useDeepLink, setUseDeepLink] = useState(client === "shadowrocket" || mode === "nodes");
   const [copied, setCopied] = useState(false);
 
-  function toBase64Url(input: string): string {
-    try {
-      return btoa(input);
-    } catch {
-      return input;
-    }
-  }
-
   const displayValue =
     mode === "nodes" && useDeepLink
-      ? `sub://${toBase64Url(url)}?remarks=${encodeURIComponent(title)}`
+      ? `sub://${toUtf8Base64Url(url)}?remarks=${encodeURIComponent(title)}`
       : client === "shadowrocket" && useDeepLink
         ? `shadowrocket://config/add/${encodeURIComponent(url)}`
         : client !== "shadowrocket" && useDeepLink
@@ -81,14 +82,13 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
 
   useEffect(() => {
     if (!open || !displayValue) return;
-    QRCode.toString(displayValue, {
-      type: "svg",
+    QRCode.toDataURL(displayValue, {
       margin: 2,
       width: 240,
       color: { dark: "#0f172a", light: "#ffffff" },
     })
-      .then((svg) => setSvgMarkup(svg))
-      .catch(() => setSvgMarkup(""));
+      .then((dataUrl) => setQrDataUrl(dataUrl))
+      .catch(() => setQrDataUrl(""));
   }, [open, displayValue]);
 
   function handleDialogClose() {
@@ -151,10 +151,15 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
           </button>
         </div>
 
-        <div
-          className="overflow-hidden rounded-xl bg-white p-3 shadow-inner"
-          dangerouslySetInnerHTML={{ __html: svgMarkup }}
-        />
+        <div className="overflow-hidden rounded-xl bg-white p-3 shadow-inner">
+          {qrDataUrl ? (
+            <img src={qrDataUrl} alt={`${title} 订阅二维码`} width={240} height={240} />
+          ) : (
+            <div className="flex h-60 w-60 items-center justify-center text-xs text-slate-500">
+              生成二维码中...
+            </div>
+          )}
+        </div>
 
         <div className="w-full rounded-lg border border-slate-800 bg-slate-950 p-2.5">
           <p className="break-all font-mono text-xs text-slate-300">{displayValue}</p>

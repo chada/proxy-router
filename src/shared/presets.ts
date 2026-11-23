@@ -30,8 +30,9 @@ export const DEFAULT_CLASH_PRESET: ClashClientPreset = {
   enableDns: true,
   ipv6: false,
   mixedPort: 7890,
-  allowLan: true,
-  externalController: "127.0.0.1:9090",
+  allowLan: false,
+  externalController: "",
+  controllerSecret: "",
   dnsMode: "fake-ip",
   extraFakeIpFilters: [],
 };
@@ -46,7 +47,8 @@ export const DEFAULT_OPENCLASH_PRESET: ClashClientPreset = {
   ipv6: false,
   mixedPort: 7893,
   allowLan: true,
-  externalController: "0.0.0.0:9090",
+  externalController: "",
+  controllerSecret: "",
   dnsMode: "fake-ip",
   extraFakeIpFilters: [
     "+.lan",

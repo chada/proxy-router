@@ -1,18 +1,23 @@
 import YAML from "yaml";
 import { DEFAULT_CLASH_PRESET, DEFAULT_OPENCLASH_PRESET } from "@shared/presets";
-import type {
-  AggregatedProxyNode,
-  ClashClientPreset,
-  ClashProxyNode,
-  CompiledRuleSetPayload,
-  ProxyGroupConfig,
-  RoutingRuleItem,
-  RuleEntry,
-  RuleType,
+import {
+  SAFE_SLUG_REGEX,
+  type AggregatedProxyNode,
+  type ClashClientPreset,
+  type ClashProxyNode,
+  type CompiledRuleSetPayload,
+  type ProxyGroupConfig,
+  type RoutingRuleItem,
+  type RuleEntry,
+  type RuleType,
 } from "@shared/types";
 import { compileRegexSafe } from "../engine/parsers/proxies";
 
 const IP_NO_RESOLVE_TYPES = new Set<RuleType>(["IP-CIDR", "IP-CIDR6", "IP-ASN", "GEOIP"]);
+
+function sanitizeCommentLine(input: string): string {
+  return input.replace(/[\r\n\0]+/g, " ").trim();
+}
 
 export interface ClashRuleSetCompileOptions {
   behavior?: "classical" | "domain" | "ipcidr";
@@ -21,7 +26,7 @@ export interface ClashRuleSetCompileOptions {
 
 export function formatClashClassicalEntry(entry: RuleEntry): string {
   const suffix = IP_NO_RESOLVE_TYPES.has(entry.type) && entry.noResolve !== false ? ",no-resolve" : "";
-  return `${entry.type},${entry.value}${suffix}`;
+  return `${entry.type},${entry.value.replace(/[\r\n\0]+/g, "")}${suffix}`;
 }
 
 export function compileClashRuleSetYaml(
@@ -37,13 +42,13 @@ export function compileClashRuleSetYaml(
 
     if (behavior === "domain") {
       if (entry.type === "DOMAIN") {
-        lines.push(entry.value);
+        lines.push(entry.value.replace(/[\r\n\0]+/g, ""));
       } else if (entry.type === "DOMAIN-SUFFIX") {
-        lines.push(`+.${entry.value}`);
+        lines.push(`+.${entry.value.replace(/[\r\n\0]+/g, "")}`);
       }
     } else if (behavior === "ipcidr") {
       if (entry.type === "IP-CIDR" || entry.type === "IP-CIDR6") {
-        lines.push(entry.value);
+        lines.push(entry.value.replace(/[\r\n\0]+/g, ""));
       }
     } else {
       lines.push(formatClashClassicalEntry(entry));
@@ -51,19 +56,14 @@ export function compileClashRuleSetYaml(
   }
 
   const header = [
-    `# Proxy Router RuleSet: ${payload.name} (${payload.slug})`,
-    payload.description ? `# ${payload.description}` : null,
-    `# Behavior: ${behavior} | Rules: ${lines.length} | Updated: ${payload.updatedAt}`,
+    `# Proxy Router RuleSet: ${sanitizeCommentLine(payload.name)} (${sanitizeCommentLine(payload.slug)})`,
+    payload.description ? `# ${sanitizeCommentLine(payload.description)}` : null,
+    `# Behavior: ${behavior} | Rules: ${lines.length} | Updated: ${sanitizeCommentLine(payload.updatedAt)}`,
   ]
     .filter(Boolean)
     .join("\n");
 
-  if (lines.length === 0) {
-    return `${header}\npayload: []\n`;
-  }
-
-  const body = lines.map((l) => `  - '${l.replace(/'/g, "''")}'`).join("\n");
-  return `${header}\npayload:\n${body}\n`;
+  return `${header}\n${YAML.stringify({ payload: lines }, { lineWidth: 0 })}`;
 }
 
 export interface DecryptedSubscriptionProvider {
@@ -123,11 +123,14 @@ function sanitizeProviderKey(name: string): string {
   return cleaned || "provider";
 }
 
-function matchesFilter(name: string, filter?: string, excludeFilter?: string): boolean {
-  const incRe = compileRegexSafe(filter);
-  if (incRe && !incRe.test(name)) return false;
-  const excRe = compileRegexSafe(excludeFilter);
-  if (excRe && excRe.test(name)) return false;
+function matchesCompiledRegexes(
+  name: string,
+  incRe: RegExp | null,
+  excRe: RegExp | null
+): boolean {
+  const safeName = name.slice(0, 200);
+  if (incRe && !incRe.test(safeName)) return false;
+  if (excRe && excRe.test(safeName)) return false;
   return true;
 }
 
@@ -144,10 +147,14 @@ export function resolveMatchedNodesForGroup(
 
   if (!shouldIncludePool) return [];
 
+  // Hoist regex compilation outside the node loop to avoid O(N*M) recompilation
+  const incRe = compileRegexSafe(group.filter);
+  const excRe = compileRegexSafe(group.excludeFilter);
+
   const matched: string[] = [];
   for (const item of pool) {
     if (hasSourceScope && !group.sourceIds!.includes(item.sourceId)) continue;
-    if (matchesFilter(item.node.name, group.filter, group.excludeFilter)) {
+    if (matchesCompiledRegexes(item.node.name, incRe, excRe)) {
       matched.push(item.node.name);
     }
   }
@@ -180,7 +187,7 @@ export function compileClashConfig(input: ClashCompileInput): string {
   if (!isMinimalOpenClash) {
     doc["mixed-port"] = preset.mixedPort;
     doc["allow-lan"] = preset.allowLan;
-    doc["bind-address"] = "*";
+    doc["bind-address"] = preset.allowLan ? "*" : "127.0.0.1";
     doc["mode"] = "rule";
     doc["log-level"] = "info";
     doc["ipv6"] = preset.ipv6;
@@ -189,6 +196,9 @@ export function compileClashConfig(input: ClashCompileInput): string {
     doc["find-process-mode"] = isOpenClash ? "off" : "strict";
     if (preset.externalController) {
       doc["external-controller"] = preset.externalController;
+      if (preset.controllerSecret) {
+        doc["secret"] = preset.controllerSecret;
+      }
     }
   } else {
     doc["mode"] = "rule";
@@ -299,9 +309,11 @@ export function compileClashConfig(input: ClashCompileInput): string {
     } else {
       // Providers pass-through mode
       if (group.includeAllProxies || group.filter) {
+        const incRe = compileRegexSafe(group.filter);
+        const excRe = compileRegexSafe(group.excludeFilter);
         for (const staticNode of input.staticProxies) {
           if (
-            matchesFilter(staticNode.name, group.filter, group.excludeFilter) &&
+            matchesCompiledRegexes(staticNode.name, incRe, excRe) &&
             !proxiesList.includes(staticNode.name)
           ) {
             proxiesList.push(staticNode.name);
@@ -372,8 +384,9 @@ export function compileClashConfig(input: ClashCompileInput): string {
     if (!item.enabled) continue;
 
     if (item.kind === "ruleset" && item.ruleSetSlug) {
+      const slug = item.ruleSetSlug;
+      if (!SAFE_SLUG_REGEX.test(slug)) continue;
       if (preset.ruleDelivery === "rule-providers") {
-        const slug = item.ruleSetSlug;
         if (!ruleProvidersObj[slug]) {
           const query = preset.stripProcessName ? "?stripProcess=1" : "";
           ruleProvidersObj[slug] = {
@@ -421,7 +434,7 @@ export function compileClashConfig(input: ClashCompileInput): string {
 
   const header = [
     `# Generated by Proxy Router`,
-    `# Profile: ${input.profileName}`,
+    `# Profile: ${sanitizeCommentLine(input.profileName)}`,
     `# Target: ${input.targetClient} (${preset.mode} / proxies: ${useMergedMode ? `merged ${aggregatedPool.length}` : "providers"})`,
     `# Generated at: ${new Date().toISOString()}`,
     "",

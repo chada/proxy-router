@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { RulePatchSchema, RuleSetCreateSchema, RuleSourceSchema } from "@shared/types";
 import { getDb } from "../db";
 import { rulePatches, ruleSets, ruleSources } from "../db/schema";
+import { validateOutboundUrl } from "../security/net";
 import {
   deleteCompiledRuleSetCache,
   getCompiledRuleSet,
@@ -155,6 +156,15 @@ rulesetRoutes.post("/:id/sources", async (c) => {
     return c.json({ error: parsed.error.issues[0]?.message || "规则源参数无效" }, 400);
   }
 
+  const ownOrigin = new URL(c.req.url).origin;
+  if (parsed.data.parserType !== "inline" && parsed.data.url) {
+    try {
+      validateOutboundUrl(parsed.data.url, ownOrigin);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "规则源 URL 无效" }, 400);
+    }
+  }
+
   const db = getDb(c.env.DB);
   const [rs] = await db.select().from(ruleSets).where(eq(ruleSets.id, ruleSetId)).limit(1);
   if (!rs) return c.json({ error: "RuleSet not found" }, 404);
@@ -190,6 +200,15 @@ rulesetRoutes.patch("/:id/sources/:sourceId", async (c) => {
   const parsed = RuleSourceSchema.partial().safeParse(body);
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || "参数无效" }, 400);
+  }
+
+  const ownOrigin = new URL(c.req.url).origin;
+  if (parsed.data.url) {
+    try {
+      validateOutboundUrl(parsed.data.url, ownOrigin);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "规则源 URL 无效" }, 400);
+    }
   }
 
   const db = getDb(c.env.DB);
@@ -282,11 +301,12 @@ rulesetRoutes.delete("/:id/patches/:patchId", async (c) => {
 
 rulesetRoutes.post("/:id/sync", async (c) => {
   const ruleSetId = c.req.param("id");
+  const ownOrigin = new URL(c.req.url).origin;
   try {
-    const result = await syncRuleSet(c.env, ruleSetId, "manual");
+    const result = await syncRuleSet(c.env, ruleSetId, "manual", ownOrigin);
     return c.json({ result });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error ? err.message : "同步失败";
     return c.json({ error: msg }, 500);
   }
 });

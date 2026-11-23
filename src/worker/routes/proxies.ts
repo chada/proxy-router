@@ -4,16 +4,19 @@ import { z } from "zod";
 import { ProxySourceCreateSchema } from "@shared/types";
 import { getDb } from "../db";
 import { proxySources } from "../db/schema";
-import { decryptSecret, encryptSecret } from "../security/crypto";
-import { getEncryptionKey, type AuthEnv } from "../security/auth";
+import { encryptSecret } from "../security/crypto";
+import { getEncryptionKey } from "../security/auth";
+import { validateOutboundUrl } from "../security/net";
 import {
   parseStaticProxies,
   parseSubscriptionUserinfo,
 } from "../engine/parsers/proxies";
 import {
   aggregateProxyNodes,
+  decryptProxyPayload,
   deleteCachedProxySource,
   getCachedProxySource,
+  proxySourceAad,
   syncAllProxySources,
   syncProxySource,
 } from "../engine/subscriptions";
@@ -23,7 +26,7 @@ export const proxyRoutes = new Hono<{ Bindings: Env }>();
 function maskUrl(url: string): string {
   try {
     const parsed = new URL(url.trim());
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname.slice(0, 14)}***`;
+    return `${parsed.protocol}//${parsed.host}/***`;
   } catch {
     return "***";
   }
@@ -31,7 +34,7 @@ function maskUrl(url: string): string {
 
 proxyRoutes.get("/", async (c) => {
   const db = getDb(c.env.DB);
-  const encKey = getEncryptionKey(c.env as unknown as AuthEnv);
+  const encKey = getEncryptionKey(c.env);
   const rows = await db.select().from(proxySources).orderBy(asc(proxySources.createdAt));
 
   const items = await Promise.all(
@@ -40,10 +43,10 @@ proxyRoutes.get("/", async (c) => {
       let parsedNodes: Array<{ name: string; type: string; server: string; port: number }> = [];
 
       try {
-        const plain = await decryptSecret(row.encryptedPayload, encKey);
+        const plain = await decryptProxyPayload(row.encryptedPayload, row.id, encKey);
         if (row.kind === "subscription") {
           summary = maskUrl(plain);
-          const cached = await getCachedProxySource(c.env.RULE_CACHE, row.id);
+          const cached = await getCachedProxySource(c.env, row.id);
           if (cached?.nodes) {
             parsedNodes = cached.nodes.map((n) => ({
               name: n.name,
@@ -127,10 +130,10 @@ proxyRoutes.post("/parse-preview", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = z
     .object({
-      payload: z.string(),
-      prefix: z.string().optional(),
-      dialerProxy: z.string().optional(),
-      excludePattern: z.string().optional(),
+      payload: z.string().max(256 * 1024),
+      prefix: z.string().max(30).optional(),
+      dialerProxy: z.string().max(60).optional(),
+      excludePattern: z.string().max(200).optional(),
     })
     .safeParse(body);
 
@@ -148,7 +151,8 @@ proxyRoutes.post("/parse-preview", async (c) => {
 });
 
 proxyRoutes.post("/sync-all", async (c) => {
-  const results = await syncAllProxySources(c.env);
+  const ownOrigin = new URL(c.req.url).origin;
+  const results = await syncAllProxySources(c.env, ownOrigin);
   return c.json({
     ok: true,
     total: results.length,
@@ -167,11 +171,12 @@ proxyRoutes.post("/", async (c) => {
     return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
   }
 
+  const ownOrigin = new URL(c.req.url).origin;
   if (parsed.data.kind === "subscription") {
     try {
-      new URL(parsed.data.payload.trim());
-    } catch {
-      return c.json({ error: "机场订阅必须是合法的 HTTP(S) URL" }, 400);
+      validateOutboundUrl(parsed.data.payload.trim(), ownOrigin);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "订阅 URL 无效" }, 400);
     }
   } else {
     const testNodes = parseStaticProxies(parsed.data.payload, {
@@ -185,11 +190,15 @@ proxyRoutes.post("/", async (c) => {
     }
   }
 
-  const encKey = getEncryptionKey(c.env as unknown as AuthEnv);
-  const encryptedPayload = await encryptSecret(parsed.data.payload.trim(), encKey);
+  const encKey = getEncryptionKey(c.env);
+  const id = crypto.randomUUID();
+  const encryptedPayload = await encryptSecret(
+    parsed.data.payload.trim(),
+    encKey,
+    proxySourceAad(id)
+  );
 
   const db = getDb(c.env.DB);
-  const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
   await db.insert(proxySources).values({
@@ -209,10 +218,9 @@ proxyRoutes.post("/", async (c) => {
     updatedAt: now,
   });
 
-  // Immediately pull & cache nodes so they appear in the unified pool right away
   let syncResult = null;
   try {
-    syncResult = await syncProxySource(c.env, id);
+    syncResult = await syncProxySource(c.env, id, ownOrigin);
   } catch {
     // Non-fatal on creation; user can retry sync manually
   }
@@ -222,11 +230,12 @@ proxyRoutes.post("/", async (c) => {
 
 proxyRoutes.post("/:id/sync", async (c) => {
   const id = c.req.param("id");
+  const ownOrigin = new URL(c.req.url).origin;
   try {
-    const result = await syncProxySource(c.env, id);
+    const result = await syncProxySource(c.env, id, ownOrigin);
     return c.json({ result });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error ? err.message : "同步失败";
     return c.json({ error: msg }, 500);
   }
 });
@@ -243,10 +252,28 @@ proxyRoutes.patch("/:id", async (c) => {
   const [existing] = await db.select().from(proxySources).where(eq(proxySources.id, id)).limit(1);
   if (!existing) return c.json({ error: "ProxySource not found" }, 404);
 
-  const encKey = getEncryptionKey(c.env as unknown as AuthEnv);
+  const ownOrigin = new URL(c.req.url).origin;
+  const nextKind = parsed.data.kind ?? existing.kind;
+  const encKey = getEncryptionKey(c.env);
   let encryptedPayload: string | undefined;
+
   if (parsed.data.payload && parsed.data.payload.trim().length > 0) {
-    encryptedPayload = await encryptSecret(parsed.data.payload.trim(), encKey);
+    const trimmedPayload = parsed.data.payload.trim();
+    if (nextKind === "subscription") {
+      try {
+        validateOutboundUrl(trimmedPayload, ownOrigin);
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : "订阅 URL 无效" }, 400);
+      }
+    } else {
+      const testNodes = parseStaticProxies(trimmedPayload, {
+        excludePattern: parsed.data.excludePattern ?? existing.excludePattern,
+      });
+      if (testNodes.length === 0) {
+        return c.json({ error: "未能解析出任何有效静态节点" }, 400);
+      }
+    }
+    encryptedPayload = await encryptSecret(trimmedPayload, encKey, proxySourceAad(id));
   }
 
   await db
@@ -270,6 +297,19 @@ proxyRoutes.patch("/:id", async (c) => {
       updatedAt: new Date().toISOString(),
     })
     .where(eq(proxySources.id, id));
+
+  // Invalidate stale KV cache whenever payload or filtering fields change
+  const cacheAffected =
+    encryptedPayload !== undefined ||
+    parsed.data.kind !== undefined ||
+    parsed.data.prefix !== undefined ||
+    parsed.data.dialerProxy !== undefined ||
+    parsed.data.excludePattern !== undefined ||
+    parsed.data.enabled === false;
+
+  if (cacheAffected) {
+    await deleteCachedProxySource(c.env.RULE_CACHE, id);
+  }
 
   return c.json({ ok: true });
 });
