@@ -12,7 +12,33 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api, type ProfileItem, type SystemOverview } from "@web/lib/api";
-import { Badge } from "@web/components/Badge";
+import { Badge } from "@web/components/ui/badge";
+import { Button } from "@web/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@web/components/ui/card";
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@web/components/ui/empty";
+import {
+  Frame,
+  FrameDescription,
+  FrameHeader,
+  FramePanel,
+  FrameTitle,
+} from "@web/components/ui/frame";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@web/components/ui/table";
 import { QrModal } from "@web/components/QrModal";
 
 interface DashboardPageProps {
@@ -103,166 +129,167 @@ export function DashboardPage({ notify, onInspectProfile }: DashboardPageProps) 
 
   const stats = overview?.stats;
 
+  const statItems = [
+    {
+      label: "规则集 / 总规则数",
+      value: loading ? "—" : String(stats?.ruleSetCount ?? 0),
+      sub: `共 ${(stats?.totalRules ?? 0).toLocaleString()} 条`,
+      icon: Database,
+    },
+    {
+      label: "节点与机场源",
+      value: loading ? "—" : String(stats?.proxySourceCount ?? 0),
+      sub: `机场 ${stats?.subscriptionCount ?? 0} · 自建 ${stats?.staticNodeSourceCount ?? 0}`,
+      icon: Server,
+    },
+    {
+      label: "配置方案",
+      value: loading ? "—" : String(stats?.profileCount ?? 0),
+      sub: "支持多端独立 Token",
+      icon: Sliders,
+    },
+    {
+      label: "累计客户端拉取",
+      value: loading ? "—" : (stats?.totalFetches ?? 0).toLocaleString(),
+      sub: "次订阅更新",
+      icon: Activity,
+    },
+  ];
+
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-50">系统总览</h2>
-          <p className="text-sm text-slate-400">
+        <div className="space-y-0.5">
+          <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+            系统总览
+          </h2>
+          <p className="text-sm text-muted-foreground">
             统一编排 AI 与日常分流规则，按设备输出 Shadowrocket、Clash / OpenClash 订阅配置
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleSeed}
-            disabled={seeding}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3.5 py-2 text-sm font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
-          >
-            <Sparkles className="h-4 w-4" />
-            {seeding ? "初始化中..." : "一键导入 AI 预设"}
-          </button>
-          <button
-            type="button"
-            onClick={handleSyncAll}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={handleSeed} loading={seeding}>
+            <Sparkles />
+            一键导入 AI 预设
+          </Button>
+          <Button onClick={handleSyncAll} disabled={syncing}>
+            <RefreshCw className={syncing ? "animate-spin" : ""} />
             {syncing ? "同步上游中..." : "立即全量同步规则"}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-medium">规则集 / 总规则数</span>
-            <Database className="h-4 w-4 text-indigo-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold text-slate-50">
-              {loading ? "—" : stats?.ruleSetCount ?? 0}
-            </span>
-            <span className="text-xs text-slate-400">
-              共 {(stats?.totalRules ?? 0).toLocaleString()} 条
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-medium">节点与机场源</span>
-            <Server className="h-4 w-4 text-sky-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold text-slate-50">
-              {loading ? "—" : stats?.proxySourceCount ?? 0}
-            </span>
-            <span className="text-xs text-slate-400">
-              机场 {stats?.subscriptionCount ?? 0} · 自建 {stats?.staticNodeSourceCount ?? 0}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-medium">配置方案</span>
-            <Sliders className="h-4 w-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold text-slate-50">
-              {loading ? "—" : stats?.profileCount ?? 0}
-            </span>
-            <span className="text-xs text-slate-400">支持多端独立 Token</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-medium">累计客户端拉取</span>
-            <Activity className="h-4 w-4 text-amber-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold text-slate-50">
-              {loading ? "—" : (stats?.totalFetches ?? 0).toLocaleString()}
-            </span>
-            <span className="text-xs text-slate-400">次订阅更新</span>
-          </div>
-        </div>
+      {/* KPI Stat Cards */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        {statItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Card key={item.label}>
+              <CardPanel className="p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{item.label}</span>
+                  <div className="flex size-7 items-center justify-center rounded-lg border bg-muted/60 text-muted-foreground">
+                    <Icon className="size-3.5" />
+                  </div>
+                </div>
+                <div className="mt-2.5 flex items-baseline gap-2">
+                  <span className="font-heading text-2xl font-semibold tabular-nums tracking-tight text-foreground">
+                    {item.value}
+                  </span>
+                  <span className="truncate text-xs text-muted-foreground">{item.sub}</span>
+                </div>
+              </CardPanel>
+            </Card>
+          );
+        })}
       </div>
 
-      {/* Empty state CTA */}
+      {/* Empty State CTA */}
       {!loading && profiles.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-indigo-500/40 bg-indigo-500/5 p-8 text-center">
-          <Sparkles className="mx-auto mb-3 h-8 w-8 text-indigo-400" />
-          <h3 className="text-base font-semibold text-slate-100">欢迎使用 Proxy Router</h3>
-          <p className="mx-auto mt-1 max-w-lg text-sm text-slate-400">
-            点击上方「一键导入 AI 预设」，即可自动导入参考{" "}
-            <code className="font-mono text-indigo-300">VPSDance/ai-proxy-rules</code>{" "}
-            的 OpenAI、Claude、Gemini、国内直连、广告拦截规则集，以及 Clash、OpenClash、Shadowrocket
-            三套起步配置方案。
-          </p>
-        </div>
+        <Empty>
+          <EmptyMedia>
+            <Sparkles className="size-5" />
+          </EmptyMedia>
+          <div className="space-y-1">
+            <EmptyTitle>欢迎使用 Proxy Router</EmptyTitle>
+            <EmptyDescription>
+              点击下方按钮即可自动导入参考{" "}
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+                VPSDance/ai-proxy-rules
+              </code>{" "}
+              的 OpenAI、Claude、Gemini、国内直连、广告拦截规则集，以及 Clash、OpenClash、Shadowrocket
+              三套起步配置方案。
+            </EmptyDescription>
+          </div>
+          <Button onClick={handleSeed} loading={seeding} size="sm" className="mt-1">
+            <Sparkles />
+            一键导入 AI 预设
+          </Button>
+        </Empty>
       )}
 
       {/* Quick Subscribe Cards */}
       {profiles.length > 0 && (
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-            客户端快速订阅
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              客户端快速订阅
+            </h3>
+            <span className="text-xs text-muted-foreground">共 {profiles.length} 套方案</span>
+          </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {profiles.map((profile) => {
               const url = getSubscribeUrl(profile);
               return (
-                <div
-                  key={profile.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-slate-700"
-                >
+                <Card key={profile.id} className="justify-between">
                   <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-semibold text-slate-100">{profile.name}</h4>
-                      <Badge
-                        variant={
-                          profile.targetClient === "shadowrocket"
-                            ? "sky"
-                            : profile.targetClient === "openclash"
-                              ? "warning"
-                              : "indigo"
-                        }
-                      >
-                        {profile.targetClient}
-                      </Badge>
-                    </div>
-                    {profile.description && (
-                      <p className="mt-1 text-xs text-slate-400">{profile.description}</p>
-                    )}
-                    <div className="mt-3 space-y-1.5">
-                      <div className="rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-2 font-mono text-[11px] text-slate-400">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm">{profile.name}</CardTitle>
+                      {profile.description && (
+                        <CardDescription>{profile.description}</CardDescription>
+                      )}
+                      <CardAction>
+                        <Badge
+                          variant={
+                            profile.targetClient === "shadowrocket"
+                              ? "info"
+                              : profile.targetClient === "openclash"
+                                ? "warning"
+                                : "outline"
+                          }
+                        >
+                          {profile.targetClient}
+                        </Badge>
+                      </CardAction>
+                    </CardHeader>
+
+                    <CardPanel className="space-y-2 pb-4">
+                      <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-2 font-mono text-[11px] text-muted-foreground">
                         <div className="truncate">{url}</div>
                       </div>
+
                       {profile.targetClient === "shadowrocket" && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-sky-500/5 px-2.5 py-1.5 text-[11px]">
-                          <span className="truncate font-mono text-sky-300">
-                            节点订阅：{window.location.origin}/sub/{profile.token}/nodes
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-info/25 bg-info/6 px-2.5 py-1.5 text-[11px]">
+                          <span className="truncate font-mono text-info-foreground">
+                            节点：{window.location.origin}/sub/{profile.token}/nodes
                           </span>
                           <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
+                            <Button
+                              size="xs"
+                              variant="outline"
                               onClick={async () => {
                                 await navigator.clipboard.writeText(
                                   `${window.location.origin}/sub/${profile.token}/nodes`
                                 );
                                 notify("success", "已复制小火箭整合节点订阅链接");
                               }}
-                              className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
                             >
                               复制
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="secondary"
                               onClick={() =>
                                 setQrState({
                                   open: true,
@@ -272,35 +299,31 @@ export function DashboardPage({ notify, onInspectProfile }: DashboardPageProps) 
                                   mode: "nodes",
                                 })
                               }
-                              className="rounded bg-sky-600/30 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-600/40"
                             >
                               扫码
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       )}
-                    </div>
+                    </CardPanel>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                    <span className="text-xs text-slate-500">
+                  <CardFooter className="justify-between gap-2 border-t border-border/70 py-3">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       已拉取 {profile.fetchCount} 次
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(profile)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                      >
+                      <Button size="xs" variant="outline" onClick={() => handleCopy(profile)}>
                         {copiedId === profile.id ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <Check className="text-success" />
                         ) : (
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy />
                         )}
                         复制
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="outline"
                         onClick={() =>
                           setQrState({
                             open: true,
@@ -310,22 +333,21 @@ export function DashboardPage({ notify, onInspectProfile }: DashboardPageProps) 
                             mode: "config",
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                       >
-                        <QrCode className="h-3.5 w-3.5" />
+                        <QrCode />
                         扫码
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
                         onClick={() => onInspectProfile(profile.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600/20 px-2.5 py-1.5 text-xs font-medium text-indigo-300 ring-1 ring-indigo-500/30 hover:bg-indigo-600/30"
                       >
-                        <Eye className="h-3.5 w-3.5" />
+                        <Eye />
                         预览
-                      </button>
+                      </Button>
                     </div>
-                  </div>
-                </div>
+                  </CardFooter>
+                </Card>
               );
             })}
           </div>
@@ -334,53 +356,58 @@ export function DashboardPage({ notify, onInspectProfile }: DashboardPageProps) 
 
       {/* Recent Sync Logs */}
       {overview && overview.recentLogs.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-            最近同步日志
-          </h3>
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/70">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-900 text-slate-400">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">时间</th>
-                  <th className="px-4 py-2.5 font-medium">触发方式</th>
-                  <th className="px-4 py-2.5 font-medium">状态</th>
-                  <th className="px-4 py-2.5 font-medium">规则数</th>
-                  <th className="px-4 py-2.5 font-medium">耗时</th>
-                  <th className="px-4 py-2.5 font-medium">详情</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70 text-slate-300">
+        <Frame>
+          <FrameHeader>
+            <FrameTitle>最近同步日志</FrameTitle>
+            <FrameDescription>记录最近的上游规则集拉取与编译状态</FrameDescription>
+          </FrameHeader>
+          <FramePanel className="overflow-hidden p-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>时间</TableHead>
+                  <TableHead>触发方式</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>规则数</TableHead>
+                  <TableHead>耗时</TableHead>
+                  <TableHead>详情</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {overview.recentLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/40">
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-400">
+                  <TableRow key={log.id}>
+                    <TableCell className="whitespace-nowrap font-mono text-muted-foreground">
                       {new Date(log.createdAt).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Badge variant="neutral">{log.trigger}</Badge>
-                    </td>
-                    <td className="px-4 py-2.5">
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{log.trigger}</Badge>
+                    </TableCell>
+                    <TableCell>
                       <Badge
                         variant={
                           log.status === "ok"
                             ? "success"
                             : log.status === "partial"
                               ? "warning"
-                              : "danger"
+                              : "error"
                         }
                       >
                         {log.status}
                       </Badge>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">{log.ruleCount}</td>
-                    <td className="px-4 py-2.5 font-mono text-slate-400">{log.durationMs} ms</td>
-                    <td className="max-w-md truncate px-4 py-2.5 text-slate-400">{log.message}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="font-mono tabular-nums">{log.ruleCount}</TableCell>
+                    <TableCell className="font-mono tabular-nums text-muted-foreground">
+                      {log.durationMs} ms
+                    </TableCell>
+                    <TableCell className="max-w-md truncate text-muted-foreground">
+                      {log.message}
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </TableBody>
+            </Table>
+          </FramePanel>
+        </Frame>
       )}
 
       <QrModal

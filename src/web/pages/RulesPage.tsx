@@ -8,14 +8,38 @@ import {
   ShieldMinus,
   ShieldPlus,
   Trash2,
+  X,
 } from "lucide-react";
 import { PARSER_TYPES, RULE_TYPES, type ParserType, type RuleType } from "@shared/types";
 import { api, type RuleSetDetail, type RuleSetListItem } from "@web/lib/api";
-import { Badge } from "@web/components/Badge";
+import { cn } from "@web/lib/utils";
+import { Badge } from "@web/components/ui/badge";
+import { Button } from "@web/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@web/components/ui/card";
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@web/components/ui/empty";
+import { Frame, FramePanel } from "@web/components/ui/frame";
+import { Input, Select, Textarea } from "@web/components/ui/input";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@web/components/ui/tabs";
 
 interface RulesPageProps {
   notify: (type: "success" | "error", text: string) => void;
 }
+
+const CATEGORIES = [
+  { id: "all", label: "全部" },
+  { id: "ai", label: "AI" },
+  { id: "direct", label: "直连" },
+  { id: "proxy", label: "代理" },
+  { id: "reject", label: "拦截" },
+  { id: "custom", label: "自定义" },
+] as const;
 
 export function RulesPage({ notify }: RulesPageProps) {
   const [items, setItems] = useState<RuleSetListItem[]>([]);
@@ -23,6 +47,10 @@ export function RulesPage({ notify }: RulesPageProps) {
   const [detail, setDetail] = useState<RuleSetDetail | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+
+  // List filters
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [listSearch, setListSearch] = useState("");
 
   // Create RuleSet form
   const [newSlug, setNewSlug] = useState("");
@@ -216,6 +244,15 @@ export function RulesPage({ notify }: RulesPageProps) {
     notify("success", `已复制 ${label} 地址`);
   }
 
+  const filteredItems = items.filter((rs) => {
+    if (categoryFilter !== "all" && rs.category !== categoryFilter) return false;
+    if (listSearch.trim()) {
+      const q = listSearch.trim().toLowerCase();
+      return rs.name.toLowerCase().includes(q) || rs.slug.toLowerCase().includes(q);
+    }
+    return true;
+  });
+
   const filteredEntries =
     detail?.compiledPreview?.entries.filter((e) => {
       if (!entrySearch.trim()) return true;
@@ -224,486 +261,590 @@ export function RulesPage({ notify }: RulesPageProps) {
     }) ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-50">规则集中心 (Rule Hub)</h2>
-          <p className="text-sm text-slate-400">
+        <div className="space-y-0.5">
+          <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+            规则集中心
+          </h2>
+          <p className="text-sm text-muted-foreground">
             聚合上游规则源、通过 Patch 精准增删防误杀，自动对外提供 Clash YAML 与 Shadowrocket List
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-        >
-          <Plus className="h-4 w-4" />
-          新建规则集
-        </button>
+        <Button onClick={() => setShowCreate((v) => !v)} variant={showCreate ? "outline" : "default"}>
+          {showCreate ? <X /> : <Plus />}
+          {showCreate ? "收起表单" : "新建规则集"}
+        </Button>
       </div>
 
+      {/* Collapsible Create Form */}
       {showCreate && (
-        <form
-          onSubmit={handleCreateRuleSet}
-          className="grid gap-3 rounded-xl border border-indigo-500/40 bg-slate-900 p-4 md:grid-cols-4"
-        >
-          <div>
-            <label htmlFor="rs-slug" className="mb-1 block text-xs text-slate-400">
-              Slug（URL 标识）
-            </label>
-            <input
-              id="rs-slug"
-              required
-              placeholder="如 ai-cursor"
-              value={newSlug}
-              onChange={(e) => setNewSlug(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="rs-name" className="mb-1 block text-xs text-slate-400">
-              名称
-            </label>
-            <input
-              id="rs-name"
-              required
-              placeholder="如 Cursor IDE"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="rs-cat" className="mb-1 block text-xs text-slate-400">
-              分类
-            </label>
-            <select
-              id="rs-cat"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
-            >
-              <option value="ai">ai (AI 服务)</option>
-              <option value="direct">direct (直连)</option>
-              <option value="proxy">proxy (代理)</option>
-              <option value="reject">reject (拦截)</option>
-              <option value="custom">custom (自定义)</option>
-            </select>
-          </div>
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <label htmlFor="rs-desc" className="mb-1 block text-xs text-slate-400">
-                备注
-              </label>
-              <input
-                id="rs-desc"
-                placeholder="可选描述"
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
-            >
-              创建
-            </button>
-          </div>
-        </form>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">新建规则集</CardTitle>
+            <CardDescription>
+              创建后会生成独立的 <code className="font-mono">/rules/clash/:slug.yaml</code> 与{" "}
+              <code className="font-mono">/rules/shadowrocket/:slug.list</code> 分发地址
+            </CardDescription>
+          </CardHeader>
+          <CardPanel>
+            <form onSubmit={handleCreateRuleSet} className="grid gap-3 md:grid-cols-4">
+              <div className="space-y-1">
+                <label htmlFor="rs-slug" className="block text-xs font-medium text-muted-foreground">
+                  Slug（URL 标识）
+                </label>
+                <Input
+                  id="rs-slug"
+                  required
+                  placeholder="如 ai-cursor"
+                  value={newSlug}
+                  onChange={(e) => setNewSlug(e.target.value)}
+                  className="font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="rs-name" className="block text-xs font-medium text-muted-foreground">
+                  名称
+                </label>
+                <Input
+                  id="rs-name"
+                  required
+                  placeholder="如 Cursor IDE"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="rs-cat" className="block text-xs font-medium text-muted-foreground">
+                  分类
+                </label>
+                <Select
+                  id="rs-cat"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                >
+                  <option value="ai">ai (AI 服务)</option>
+                  <option value="direct">direct (直连)</option>
+                  <option value="proxy">proxy (代理)</option>
+                  <option value="reject">reject (拦截)</option>
+                  <option value="custom">custom (自定义)</option>
+                </Select>
+              </div>
+              <div className="flex items-end gap-2">
+                <div className="flex-1 space-y-1">
+                  <label
+                    htmlFor="rs-desc"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    备注
+                  </label>
+                  <Input
+                    id="rs-desc"
+                    placeholder="可选描述"
+                    value={newDesc}
+                    onChange={(e) => setNewDesc(e.target.value)}
+                  />
+                </div>
+                <Button type="submit">创建</Button>
+              </div>
+            </form>
+          </CardPanel>
+        </Card>
       )}
 
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Left List */}
-        <div className="space-y-2 lg:col-span-4">
-          {items.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-400">
-              暂无规则集，可前往总览页一键导入预设或点击右上角新建。
-            </div>
-          ) : (
-            items.map((rs) => {
-              const active = rs.id === selectedId;
-              return (
-                <button
-                  key={rs.id}
-                  type="button"
-                  onClick={() => setSelectedId(rs.id)}
-                  className={`w-full rounded-xl border p-3.5 text-left transition ${
-                    active
-                      ? "border-indigo-500/60 bg-indigo-500/10"
-                      : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-100">{rs.name}</span>
-                    <Badge
-                      variant={
-                        rs.lastSyncStatus === "ok"
-                          ? "success"
-                          : rs.lastSyncStatus === "partial"
-                            ? "warning"
-                            : rs.lastSyncStatus === "error"
-                              ? "danger"
-                              : "neutral"
-                      }
+        <div className="lg:col-span-4">
+          <Frame>
+            <div className="space-y-2 px-2.5 pt-2 pb-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  size="sm"
+                  placeholder="搜索规则集名称或 slug..."
+                  value={listSearch}
+                  onChange={(e) => setListSearch(e.target.value)}
+                  className="pl-8"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {CATEGORIES.map((cat) => {
+                  const active = categoryFilter === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat.id)}
+                      className={cn(
+                        "cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-background/70 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      )}
                     >
-                      {rs.ruleCount} 条
-                    </Badge>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
-                    <span className="font-mono">{rs.slug}</span>
-                    <span>
-                      {rs.sourceCount} 源 · {rs.patchCount} 补丁
-                    </span>
-                  </div>
-                </button>
-              );
-            })
-          )}
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <FramePanel className="max-h-[640px] space-y-1 overflow-y-auto p-1.5">
+              {filteredItems.length === 0 ? (
+                <div className="px-3 py-8 text-center text-xs text-muted-foreground">
+                  {items.length === 0
+                    ? "暂无规则集，可前往总览页一键导入预设或点击右上角新建。"
+                    : "没有匹配当前筛选条件的规则集"}
+                </div>
+              ) : (
+                filteredItems.map((rs) => {
+                  const active = rs.id === selectedId;
+                  return (
+                    <button
+                      key={rs.id}
+                      type="button"
+                      onClick={() => setSelectedId(rs.id)}
+                      className={cn(
+                        "w-full cursor-pointer rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        active
+                          ? "border-border bg-accent text-foreground shadow-xs/5"
+                          : "border-transparent hover:bg-accent/50"
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {rs.name}
+                        </span>
+                        <Badge
+                          size="sm"
+                          variant={
+                            rs.lastSyncStatus === "ok"
+                              ? "success"
+                              : rs.lastSyncStatus === "partial"
+                                ? "warning"
+                                : rs.lastSyncStatus === "error"
+                                  ? "error"
+                                  : "secondary"
+                          }
+                        >
+                          {rs.ruleCount} 条
+                        </Badge>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                        <span className="truncate font-mono">{rs.slug}</span>
+                        <span className="shrink-0">
+                          {rs.sourceCount} 源 · {rs.patchCount} 补丁
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </FramePanel>
+          </Frame>
         </div>
 
         {/* Right Detail */}
         <div className="space-y-4 lg:col-span-8">
           {!detail ? (
-            <div className="flex h-64 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/50 text-sm text-slate-500">
-              <Database className="mr-2 h-4 w-4" />
-              请从左侧选择一个规则集进行管理
-            </div>
+            <Empty className="min-h-72">
+              <EmptyMedia>
+                <Database className="size-5" />
+              </EmptyMedia>
+              <EmptyTitle>未选择规则集</EmptyTitle>
+              <EmptyDescription>请从左侧列表选择一个规则集进行管理与预览。</EmptyDescription>
+            </Empty>
           ) : (
             <>
-              {/* Header & Public URLs */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+              {/* Header & Public Endpoints Card */}
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle>{detail.ruleSet.name}</CardTitle>
+                    <Badge variant="outline" className="font-mono">
+                      {detail.ruleSet.slug}
+                    </Badge>
+                    <Badge variant="secondary">{detail.ruleSet.category}</Badge>
+                  </div>
+                  <CardDescription>{detail.ruleSet.description || "无描述"}</CardDescription>
+                  <CardAction>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-lg font-semibold text-slate-50">
-                        {detail.ruleSet.name}
-                      </h3>
-                      <Badge variant="indigo">{detail.ruleSet.slug}</Badge>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      {detail.ruleSet.description || "无描述"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSyncCurrent}
-                      disabled={syncing}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-                      {syncing ? "同步中..." : "同步并编译"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRuleSet(detail.ruleSet.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      删除
-                    </button>
-                  </div>
-                </div>
-
-                {/* Standalone RuleSet Endpoints */}
-                <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  {[
-                    {
-                      label: "Clash YAML",
-                      url: `${window.location.origin}/rules/clash/${detail.ruleSet.slug}.yaml`,
-                    },
-                    {
-                      label: "Shadowrocket List",
-                      url: `${window.location.origin}/rules/shadowrocket/${detail.ruleSet.slug}.list`,
-                    },
-                  ].map((ep) => (
-                    <div
-                      key={ep.label}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-slate-400">{ep.label}</div>
-                        <div className="truncate font-mono text-xs text-slate-200">{ep.url}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyUrl(ep.url, ep.label)}
-                        aria-label={`复制 ${ep.label} 地址`}
-                        className="shrink-0 rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                      <Button size="sm" onClick={handleSyncCurrent} disabled={syncing}>
+                        <RefreshCw className={syncing ? "animate-spin" : ""} />
+                        {syncing ? "同步中..." : "同步并编译"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive-outline"
+                        onClick={() => handleDeleteRuleSet(detail.ruleSet.id)}
                       >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
+                        <Trash2 />
+                        删除
+                      </Button>
                     </div>
-                  ))}
-                </div>
-              </div>
+                  </CardAction>
+                </CardHeader>
 
-              {/* Upstream Sources */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <h4 className="text-sm font-semibold text-slate-200">
-                  上游规则源 ({detail.sources.length})
-                </h4>
-
-                <div className="space-y-2">
-                  {detail.sources.map((src) => (
-                    <div
-                      key={src.id}
-                      className="rounded-lg border border-slate-800 bg-slate-950/80 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-slate-100">{src.name}</span>
-                          <Badge variant="neutral">{src.parserType}</Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {src.parserType === "inline" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingInlineId(src.id);
-                                setEditingInlineText(src.inlineContent);
-                              }}
-                              className="text-xs text-indigo-400 hover:text-indigo-300"
-                            >
-                              编辑规则文本
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSource(src.id)}
-                            className="text-slate-500 hover:text-rose-400"
-                            aria-label="删除来源"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      {src.url && (
-                        <p className="mt-1 truncate font-mono text-xs text-slate-400">{src.url}</p>
-                      )}
-                      {src.parserType === "inline" && editingInlineId === src.id && (
-                        <div className="mt-2 space-y-2">
-                          <textarea
-                            rows={6}
-                            value={editingInlineText}
-                            onChange={(e) => setEditingInlineText(e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 font-mono text-xs text-slate-100"
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleSaveInline(src.id)}
-                              className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500"
-                            >
-                              保存并编译
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingInlineId(null)}
-                              className="rounded-md bg-slate-800 px-3 py-1 text-xs text-slate-300"
-                            >
-                              取消
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleAddSource}
-                  className="grid gap-2 border-t border-slate-800 pt-3 sm:grid-cols-12"
-                >
-                  <input
-                    required
-                    placeholder="来源名称"
-                    value={srcName}
-                    onChange={(e) => setSrcName(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:col-span-3"
-                  />
-                  <select
-                    value={srcParser}
-                    onChange={(e) => setSrcParser(e.target.value as ParserType)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:col-span-3"
-                  >
-                    {PARSER_TYPES.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  {srcParser === "inline" ? (
-                    <input
-                      placeholder="首行规则，如 DOMAIN-SUFFIX,example.com"
-                      value={srcInline}
-                      onChange={(e) => setSrcInline(e.target.value)}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 sm:col-span-4"
-                    />
-                  ) : (
-                    <input
-                      required
-                      type="url"
-                      placeholder="https://cdn.jsdelivr.net/..."
-                      value={srcUrl}
-                      onChange={(e) => setSrcUrl(e.target.value)}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 sm:col-span-4"
-                    />
-                  )}
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 sm:col-span-2"
-                  >
-                    + 添加源
-                  </button>
-                </form>
-              </div>
-
-              {/* Patches (Include / Exclude) */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <div>
-                  <h4 className="text-sm font-semibold text-slate-200">
-                    精准补丁 Patch ({detail.patches.length})
-                  </h4>
-                  <p className="text-xs text-slate-400">
-                    参考 VPSDance/ai-proxy-rules 的 patch 机制：对上游结果追加遗漏项或剔除误杀域名/ASN
-                  </p>
-                </div>
-
-                {detail.patches.length > 0 && (
-                  <div className="space-y-1.5">
-                    {detail.patches.map((p) => (
+                <CardPanel>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {[
+                      {
+                        label: "Clash YAML",
+                        url: `${window.location.origin}/rules/clash/${detail.ruleSet.slug}.yaml`,
+                      },
+                      {
+                        label: "Shadowrocket List",
+                        url: `${window.location.origin}/rules/shadowrocket/${detail.ruleSet.slug}.list`,
+                      },
+                    ].map((ep) => (
                       <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                        key={ep.label}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2"
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={p.action === "include" ? "success" : "danger"}>
-                            {p.action === "include" ? (
-                              <span className="inline-flex items-center gap-1">
-                                <ShieldPlus className="h-3 w-3" /> 追加
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1">
-                                <ShieldMinus className="h-3 w-3" /> 剔除
-                              </span>
-                            )}
-                          </Badge>
-                          <span className="font-mono text-slate-200">
-                            {p.ruleType},{p.value}
-                          </span>
-                          {p.comment && <span className="text-slate-500"># {p.comment}</span>}
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-muted-foreground">
+                            {ep.label}
+                          </div>
+                          <div className="truncate font-mono text-xs text-foreground">{ep.url}</div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePatch(p.id)}
-                          aria-label="删除补丁"
-                          className="text-slate-500 hover:text-rose-400"
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          onClick={() => copyUrl(ep.url, ep.label)}
+                          aria-label={`复制 ${ep.label} 地址`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                          <Copy />
+                        </Button>
                       </div>
                     ))}
                   </div>
-                )}
+                </CardPanel>
+              </Card>
 
-                <form
-                  onSubmit={handleAddPatch}
-                  className="grid gap-2 border-t border-slate-800 pt-3 sm:grid-cols-12"
-                >
-                  <select
-                    value={patchAction}
-                    onChange={(e) => setPatchAction(e.target.value as "include" | "exclude")}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 sm:col-span-2"
-                  >
-                    <option value="include">追加 (include)</option>
-                    <option value="exclude">剔除 (exclude)</option>
-                  </select>
-                  <select
-                    value={patchType}
-                    onChange={(e) => setPatchType(e.target.value as RuleType)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100 sm:col-span-3"
-                  >
-                    {RULE_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    placeholder="域名 / CIDR / ASN"
-                    value={patchValue}
-                    onChange={(e) => setPatchValue(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 sm:col-span-3"
-                  />
-                  <input
-                    placeholder="备注（可选）"
-                    value={patchComment}
-                    onChange={(e) => setPatchComment(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 sm:col-span-2"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 sm:col-span-2"
-                  >
-                    应用补丁
-                  </button>
-                </form>
-              </div>
+              {/* Tabbed Workspace */}
+              <Tabs defaultValue="sources">
+                <TabsList>
+                  <TabsTab value="sources">
+                    上游规则源
+                    <Badge size="sm" variant="secondary">
+                      {detail.sources.length}
+                    </Badge>
+                  </TabsTab>
+                  <TabsTab value="patches">
+                    精准补丁 Patch
+                    <Badge size="sm" variant="secondary">
+                      {detail.patches.length}
+                    </Badge>
+                  </TabsTab>
+                  <TabsTab value="preview">
+                    编译预览
+                    <Badge size="sm" variant="secondary">
+                      {detail.compiledPreview?.totalEntries ?? 0}
+                    </Badge>
+                  </TabsTab>
+                </TabsList>
 
-              {/* Compiled Rules Preview */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-semibold text-slate-200">
-                    已编译规则预览（KV 缓存
-                    {detail.compiledPreview
-                      ? `：共 ${detail.compiledPreview.totalEntries} 条，展示前 200 条`
-                      : "：尚未同步"}
-                    ）
-                  </h4>
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                    <input
-                      type="search"
-                      placeholder="筛选规则..."
-                      value={entrySearch}
-                      onChange={(e) => setEntrySearch(e.target.value)}
-                      className="rounded-lg border border-slate-700 bg-slate-950 py-1 pr-3 pl-8 text-xs text-slate-100"
-                    />
-                  </div>
-                </div>
+                {/* Tab 1: Upstream Sources */}
+                <TabsPanel value="sources">
+                  <Card>
+                    <CardPanel className="space-y-4">
+                      {detail.sources.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                          尚未配置上游规则源，可在下方添加一个远程规则链接或内联规则文本。
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {detail.sources.map((src) => (
+                            <div
+                              key={src.id}
+                              className="rounded-xl border border-border bg-muted/30 p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-medium text-foreground">
+                                    {src.name}
+                                  </span>
+                                  <Badge size="sm" variant="outline" className="font-mono">
+                                    {src.parserType}
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {src.parserType === "inline" && (
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setEditingInlineId(src.id);
+                                        setEditingInlineText(src.inlineContent);
+                                      }}
+                                    >
+                                      编辑规则文本
+                                    </Button>
+                                  )}
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    onClick={() => handleDeleteSource(src.id)}
+                                    aria-label="删除来源"
+                                    className="text-muted-foreground hover:text-destructive-foreground"
+                                  >
+                                    <Trash2 />
+                                  </Button>
+                                </div>
+                              </div>
+                              {src.url && (
+                                <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                                  {src.url}
+                                </p>
+                              )}
+                              {src.parserType === "inline" && editingInlineId === src.id && (
+                                <div className="mt-2.5 space-y-2">
+                                  <Textarea
+                                    rows={6}
+                                    value={editingInlineText}
+                                    onChange={(e) => setEditingInlineText(e.target.value)}
+                                    className="font-mono text-xs"
+                                  />
+                                  <div className="flex gap-2">
+                                    <Button size="xs" onClick={() => handleSaveInline(src.id)}>
+                                      保存并编译
+                                    </Button>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() => setEditingInlineId(null)}
+                                    >
+                                      取消
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
-                {detail.compiledPreview ? (
-                  <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-xs">
-                    {filteredEntries.length === 0 ? (
-                      <p className="p-3 text-center text-slate-500">无匹配规则条目</p>
-                    ) : (
-                      filteredEntries.map((entry, idx) => (
-                        <div
-                          key={`${entry.type}-${entry.value}-${idx}`}
-                          className="flex items-center justify-between border-b border-slate-900 px-2 py-1 text-slate-300 last:border-0"
+                      <form
+                        onSubmit={handleAddSource}
+                        className="grid gap-2 border-t border-border pt-4 sm:grid-cols-12"
+                      >
+                        <Input
+                          required
+                          size="sm"
+                          placeholder="来源名称"
+                          value={srcName}
+                          onChange={(e) => setSrcName(e.target.value)}
+                          className="sm:col-span-3"
+                        />
+                        <Select
+                          size="sm"
+                          value={srcParser}
+                          onChange={(e) => setSrcParser(e.target.value as ParserType)}
+                          className="sm:col-span-3"
                         >
-                          <span>
-                            <span className="text-indigo-400">{entry.type}</span>,{entry.value}
-                            {entry.noResolve ? (
-                              <span className="text-slate-500">,no-resolve</span>
-                            ) : null}
-                          </span>
-                          {entry.source && (
-                            <span className="text-[10px] text-slate-500">{entry.source}</span>
+                          {PARSER_TYPES.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </Select>
+                        {srcParser === "inline" ? (
+                          <Input
+                            size="sm"
+                            placeholder="首行规则，如 DOMAIN-SUFFIX,example.com"
+                            value={srcInline}
+                            onChange={(e) => setSrcInline(e.target.value)}
+                            className="font-mono sm:col-span-4"
+                          />
+                        ) : (
+                          <Input
+                            required
+                            size="sm"
+                            type="url"
+                            placeholder="https://cdn.jsdelivr.net/..."
+                            value={srcUrl}
+                            onChange={(e) => setSrcUrl(e.target.value)}
+                            className="font-mono sm:col-span-4"
+                          />
+                        )}
+                        <Button type="submit" size="sm" variant="secondary" className="sm:col-span-2">
+                          <Plus />
+                          添加源
+                        </Button>
+                      </form>
+                    </CardPanel>
+                  </Card>
+                </TabsPanel>
+
+                {/* Tab 2: Patches */}
+                <TabsPanel value="patches">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">精准补丁 (Include / Exclude)</CardTitle>
+                      <CardDescription>
+                        参考 VPSDance/ai-proxy-rules 的 patch 机制：对上游结果追加遗漏项或剔除误杀域名/ASN
+                      </CardDescription>
+                    </CardHeader>
+                    <CardPanel className="space-y-4">
+                      {detail.patches.length === 0 ? (
+                        <p className="py-3 text-center text-xs text-muted-foreground">
+                          当前没有补丁项，可在下方追加或剔除指定规则。
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {detail.patches.map((p) => (
+                            <div
+                              key={p.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant={p.action === "include" ? "success" : "error"}>
+                                  {p.action === "include" ? (
+                                    <>
+                                      <ShieldPlus /> 追加
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ShieldMinus /> 剔除
+                                    </>
+                                  )}
+                                </Badge>
+                                <span className="font-mono text-foreground">
+                                  {p.ruleType},{p.value}
+                                </span>
+                                {p.comment && (
+                                  <span className="text-muted-foreground"># {p.comment}</span>
+                                )}
+                              </div>
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                onClick={() => handleDeletePatch(p.id)}
+                                aria-label="删除补丁"
+                                className="text-muted-foreground hover:text-destructive-foreground"
+                              >
+                                <Trash2 />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={handleAddPatch}
+                        className="grid gap-2 border-t border-border pt-4 sm:grid-cols-12"
+                      >
+                        <Select
+                          size="sm"
+                          value={patchAction}
+                          onChange={(e) => setPatchAction(e.target.value as "include" | "exclude")}
+                          className="sm:col-span-2"
+                        >
+                          <option value="include">追加</option>
+                          <option value="exclude">剔除</option>
+                        </Select>
+                        <Select
+                          size="sm"
+                          value={patchType}
+                          onChange={(e) => setPatchType(e.target.value as RuleType)}
+                          className="font-mono sm:col-span-3"
+                        >
+                          {RULE_TYPES.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          required
+                          size="sm"
+                          placeholder="域名 / CIDR / ASN"
+                          value={patchValue}
+                          onChange={(e) => setPatchValue(e.target.value)}
+                          className="font-mono sm:col-span-3"
+                        />
+                        <Input
+                          size="sm"
+                          placeholder="备注（可选）"
+                          value={patchComment}
+                          onChange={(e) => setPatchComment(e.target.value)}
+                          className="sm:col-span-2"
+                        />
+                        <Button type="submit" size="sm" className="sm:col-span-2">
+                          应用补丁
+                        </Button>
+                      </form>
+                    </CardPanel>
+                  </Card>
+                </TabsPanel>
+
+                {/* Tab 3: Compiled Preview */}
+                <TabsPanel value="preview">
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">已编译规则预览</CardTitle>
+                      <CardDescription>
+                        {detail.compiledPreview
+                          ? `KV 缓存共 ${detail.compiledPreview.totalEntries} 条规则，此处展示前 200 条`
+                          : "尚未同步，点击右上角「同步并编译」拉取上游规则并写入 KV 缓存"}
+                      </CardDescription>
+                      <CardAction>
+                        <div className="relative w-48 sm:w-56">
+                          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                          <Input
+                            type="search"
+                            size="sm"
+                            placeholder="筛选规则..."
+                            value={entrySearch}
+                            onChange={(e) => setEntrySearch(e.target.value)}
+                            className="pl-8"
+                          />
+                        </div>
+                      </CardAction>
+                    </CardHeader>
+
+                    <CardPanel>
+                      {detail.compiledPreview ? (
+                        <div className="max-h-80 overflow-y-auto rounded-lg border border-border bg-muted/35 p-2 font-mono text-xs">
+                          {filteredEntries.length === 0 ? (
+                            <p className="p-4 text-center text-muted-foreground">无匹配规则条目</p>
+                          ) : (
+                            filteredEntries.map((entry, idx) => (
+                              <div
+                                key={`${entry.type}-${entry.value}-${idx}`}
+                                className="flex items-center justify-between gap-2 border-b border-border/50 px-2 py-1 text-foreground last:border-0"
+                              >
+                                <span className="truncate">
+                                  <span className="font-semibold text-info-foreground">
+                                    {entry.type}
+                                  </span>
+                                  ,{entry.value}
+                                  {entry.noResolve ? (
+                                    <span className="text-muted-foreground">,no-resolve</span>
+                                  ) : null}
+                                </span>
+                                {entry.source && (
+                                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                                    {entry.source}
+                                  </span>
+                                )}
+                              </div>
+                            ))
                           )}
                         </div>
-                      ))
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500">
-                    点击右上角「同步并编译」拉取上游规则并写入 KV 缓存。
-                  </p>
-                )}
-              </div>
+                      ) : (
+                        <Empty className="py-8">
+                          <EmptyDescription>
+                            点击右上角「同步并编译」拉取上游规则并写入 KV 缓存。
+                          </EmptyDescription>
+                        </Empty>
+                      )}
+                    </CardPanel>
+                  </Card>
+                </TabsPanel>
+              </Tabs>
             </>
           )}
         </div>

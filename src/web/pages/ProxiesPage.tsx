@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   Search,
   Server,
   Trash2,
+  X,
 } from "lucide-react";
 import type { ClashProxyNode, ProxySourceKind, SubscriptionUserinfo } from "@shared/types";
 import {
@@ -18,7 +20,34 @@ import {
   type AggregatedNodesResponse,
   type ProxySourceListItem,
 } from "@web/lib/api";
-import { Badge } from "@web/components/Badge";
+import { cn } from "@web/lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "@web/components/ui/alert";
+import { Badge } from "@web/components/ui/badge";
+import { Button } from "@web/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@web/components/ui/card";
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "@web/components/ui/empty";
+import {
+  Frame,
+  FrameHeader,
+  FramePanel,
+  FrameTitle,
+} from "@web/components/ui/frame";
+import { Input, Select, Textarea } from "@web/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@web/components/ui/table";
 
 interface ProxiesPageProps {
   notify: (type: "success" | "error", text: string) => void;
@@ -50,9 +79,46 @@ function formatUserinfo(info: SubscriptionUserinfo | null): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+function TrafficBar({ info }: { info: SubscriptionUserinfo }) {
+  const hasTraffic = Boolean(info.total && info.total > 0);
+  const used = (info.upload ?? 0) + (info.download ?? 0);
+  const pct = hasTraffic ? Math.min(100, Math.max(0, (used / info.total!) * 100)) : 0;
+  const expireStr =
+    info.expire && info.expire > 0 ? new Date(info.expire * 1000).toLocaleDateString() : null;
+
+  if (!hasTraffic && !expireStr) return null;
+
+  return (
+    <div className="mt-2 max-w-md space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        {hasTraffic && (
+          <span className="font-mono tabular-nums text-foreground">
+            已用 {formatBytes(used)} / {formatBytes(info.total)} ({pct.toFixed(0)}%)
+          </span>
+        )}
+        {expireStr && <span className="tabular-nums">到期 {expireStr}</span>}
+      </div>
+      {hasTraffic && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className={cn(
+              "h-full rounded-full transition-[width]",
+              pct >= 90 ? "bg-destructive" : pct >= 75 ? "bg-warning" : "bg-primary"
+            )}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProxiesPage({ notify }: ProxiesPageProps) {
   const [items, setItems] = useState<ProxySourceListItem[]>([]);
   const [pool, setPool] = useState<AggregatedNodesResponse | null>(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+
   const [kind, setKind] = useState<ProxySourceKind>("subscription");
   const [name, setName] = useState("");
   const [payload, setPayload] = useState("");
@@ -76,6 +142,12 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       const [listRes, poolRes] = await Promise.all([api.proxies.list(), api.proxies.nodes()]);
       setItems(listRes.items);
       setPool(poolRes);
+      setLoadedOnce((prev) => {
+        if (!prev && listRes.items.length === 0) {
+          setShowAddForm(true);
+        }
+        return true;
+      });
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "加载节点源失败");
     }
@@ -120,6 +192,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       setPrefix("");
       setDialerProxy("");
       setPreviewNodes(null);
+      setShowAddForm(false);
       if (res.syncResult?.status === "ok") {
         notify("success", `已加密保存并自动拉取 ${res.syncResult.nodeCount} 个节点`);
       } else if (res.syncResult?.error) {
@@ -142,7 +215,10 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       if (res.result.status === "ok") {
         notify("success", `已拉取 ${res.result.nodeCount} 个节点 (${res.result.durationMs}ms)`);
       } else if (res.result.status === "fallback") {
-        notify("error", `拉取失败，已使用 KV 缓存兜底 (${res.result.nodeCount} 个节点)：${res.result.error}`);
+        notify(
+          "error",
+          `拉取失败，已使用 KV 缓存兜底 (${res.result.nodeCount} 个节点)：${res.result.error}`
+        );
       } else {
         notify("error", `拉取失败：${res.result.error || "未知错误"}`);
       }
@@ -207,344 +283,372 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
 
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-50">节点与订阅源 (Proxy Sources)</h2>
-          <p className="text-sm text-slate-400">
+        <div className="space-y-0.5">
+          <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+            节点与订阅源
+          </h2>
+          <p className="text-sm text-muted-foreground">
             拉取多个机场订阅与自建节点，自动去重整合并存入 KV，统一写入 Clash{" "}
-            <code className="font-mono text-indigo-300">proxies</code> /{" "}
-            <code className="font-mono text-indigo-300">proxy-groups</code> 与 Shadowrocket
-            整合节点订阅。
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              proxies
+            </code>{" "}
+            /{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              proxy-groups
+            </code>{" "}
+            与 Shadowrocket 整合节点订阅。
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSyncAll}
-          disabled={syncingAll || items.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${syncingAll ? "animate-spin" : ""}`} />
-          {syncingAll ? "拉取整合中..." : "一键拉取全部订阅节点"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setShowAddForm((v) => !v)}
+          >
+            {showAddForm ? <X /> : <Plus />}
+            {showAddForm ? "收起添加表单" : "添加节点源"}
+          </Button>
+          <Button onClick={handleSyncAll} disabled={syncingAll || items.length === 0}>
+            <RefreshCw className={syncingAll ? "animate-spin" : ""} />
+            {syncingAll ? "拉取整合中..." : "一键拉取全部订阅节点"}
+          </Button>
+        </div>
       </div>
 
-      {/* Add Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-200">添加新的节点源</h3>
-          <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setKind("subscription");
-                setPreviewNodes(null);
-              }}
-              className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
-                kind === "subscription"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              机场订阅 URL（自动拉取整合）
-            </button>
-            <button
-              type="button"
-              onClick={() => setKind("static")}
-              className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition ${
-                kind === "static"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Server className="h-3.5 w-3.5" />
-              自建静态节点 (URI / YAML)
-            </button>
-          </div>
-        </div>
+      {/* Collapsible Add Form */}
+      {showAddForm && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">添加新的节点源</CardTitle>
+            <CardDescription>
+              所有订阅链接与自建节点 URI 均通过 Web Crypto AES-GCM 加密落库
+            </CardDescription>
+            <CardAction>
+              <div className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKind("subscription");
+                    setPreviewNodes(null);
+                  }}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all",
+                    kind === "subscription"
+                      ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Link2 className="size-3.5" />
+                  机场订阅 URL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKind("static")}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all",
+                    kind === "static"
+                      ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Server className="size-3.5" />
+                  自建静态节点
+                </button>
+              </div>
+            </CardAction>
+          </CardHeader>
 
-        <div className="grid gap-3 md:grid-cols-4">
-          <div>
-            <label htmlFor="px-name" className="mb-1 block text-xs text-slate-400">
-              名称
-            </label>
-            <input
-              id="px-name"
-              required
-              placeholder={kind === "subscription" ? "如 主力机场" : "如 自建美国住宅 AI 节点"}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="px-prefix" className="mb-1 block text-xs text-slate-400">
-              节点名前缀（区分多机场）
-            </label>
-            <input
-              id="px-prefix"
-              placeholder="如 [A] 或 [自建] "
-              value={prefix}
-              onChange={(e) => setPrefix(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="px-exclude" className="mb-1 block text-xs text-slate-400">
-              过滤无效节点正则（可选）
-            </label>
-            <input
-              id="px-exclude"
-              placeholder="(?i)过期|剩余|官网|流量"
-              value={excludePattern}
-              onChange={(e) => setExcludePattern(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-            />
-          </div>
-
-          {kind === "subscription" ? (
-            <div>
-              <label htmlFor="px-interval" className="mb-1 block text-xs text-slate-400">
-                Provider 更新周期（秒）
-              </label>
-              <input
-                id="px-interval"
-                type="number"
-                min={300}
-                value={interval}
-                onChange={(e) => setInterval(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-          ) : (
-            <div>
-              <label htmlFor="px-dialer" className="mb-1 block text-xs text-slate-400">
-                前置中转 dialer-proxy（可选）
-              </label>
-              <input
-                id="px-dialer"
-                placeholder="如 HK 或 Auto"
-                value={dialerProxy}
-                onChange={(e) => setDialerProxy(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="px-payload" className="mb-1 block text-xs text-slate-400">
-            {kind === "subscription"
-              ? "机场订阅链接（自动兼容 Clash YAML、Base64 节点订阅与明文 URI）"
-              : "粘贴节点链接（每行一条 vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://）或 Clash YAML"}
-          </label>
-          <textarea
-            id="px-payload"
-            required
-            rows={kind === "subscription" ? 2 : 5}
-            placeholder={
-              kind === "subscription"
-                ? "https://sub.example.com/api/v1/client/subscribe?token=..."
-                : "vless://uuid@example.com:443?security=reality&sni=www.apple.com&fp=chrome#US-AI-Clean"
-            }
-            value={payload}
-            onChange={(e) => setPayload(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-100"
-          />
-        </div>
-
-        {previewNodes && (
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-              <CheckCircle2 className="h-4 w-4" />
-              解析预览（共 {previewNodes.length} 个节点）
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {previewNodes.map((n, idx) => (
-                <Badge key={idx} variant="success">
-                  {n.name} · {n.type.toUpperCase()} ({n.server}:{n.port})
-                </Badge>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            {submitting ? "保存并拉取中..." : "加密保存并拉取节点"}
-          </button>
-          {kind === "static" && (
-            <button
-              type="button"
-              onClick={handleTestParse}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm text-slate-200 hover:bg-slate-700"
-            >
-              测试解析节点
-            </button>
-          )}
-          <span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500">
-            <KeyRound className="h-3.5 w-3.5" />
-            Web Crypto AES-GCM 加密存储
-          </span>
-        </div>
-      </form>
-
-      {/* Existing Proxy Sources List */}
-      <div className="space-y-2.5">
-        <h3 className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-          已配置的节点源 ({items.length})
-        </h3>
-        {items.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6 text-center text-sm text-slate-400">
-            尚未添加任何机场订阅或自建节点，添加后会自动拉取并展示全部节点。
-          </div>
-        ) : (
-          items.map((item) => {
-            const expanded = expandedSourceId === item.id;
-            const userinfoText = formatUserinfo(item.userinfo);
-            return (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-100">{item.name}</span>
-                      <Badge variant={item.kind === "subscription" ? "indigo" : "sky"}>
-                        {item.kind === "subscription" ? "机场订阅" : "静态节点"}
-                      </Badge>
-                      <Badge
-                        variant={
-                          item.lastSyncStatus === "ok"
-                            ? "success"
-                            : item.lastSyncStatus === "fallback"
-                              ? "warning"
-                              : item.lastSyncStatus === "error"
-                                ? "danger"
-                                : "neutral"
-                        }
-                      >
-                        {item.nodeCount} 个节点
-                      </Badge>
-                      {item.prefix && <Badge variant="neutral">前缀: {item.prefix}</Badge>}
-                      {item.dialerProxy && (
-                        <Badge variant="warning">中转: {item.dialerProxy}</Badge>
-                      )}
-                      {!item.enabled && <Badge variant="neutral">已停用</Badge>}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                      <span className="font-mono">{item.summary}</span>
-                      {userinfoText && <span className="text-emerald-300">{userinfoText}</span>}
-                      {item.lastSyncedAt && (
-                        <span className="text-slate-500">
-                          上次同步：{new Date(item.lastSyncedAt).toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-
-                    {item.lastSyncError && (
-                      <p className="text-xs text-rose-400">同步提示：{item.lastSyncError}</p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSyncOne(item.id)}
-                      disabled={syncingId === item.id}
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${syncingId === item.id ? "animate-spin" : ""}`}
-                      />
-                      拉取节点
-                    </button>
-                    {item.parsedNodes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedSourceId(expanded ? null : item.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                      >
-                        {expanded ? (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        )}
-                        查看节点
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleToggle(item)}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                    >
-                      {item.enabled ? "停用" : "启用"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      aria-label="删除节点源"
-                      className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+          <CardPanel>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-4">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="px-name"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    名称
+                  </label>
+                  <Input
+                    id="px-name"
+                    required
+                    placeholder={kind === "subscription" ? "如 主力机场" : "如 自建美国住宅 AI 节点"}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
                 </div>
 
-                {expanded && item.parsedNodes.length > 0 && (
-                  <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-2">
-                    <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                      {item.parsedNodes.map((n, i) => (
-                        <div
-                          key={`${n.name}-${i}`}
-                          className="flex items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-900/70 px-2.5 py-1.5 text-xs"
-                        >
-                          <span className="truncate font-medium text-slate-200">{n.name}</span>
-                          <span className="shrink-0 font-mono text-[10px] uppercase text-indigo-300">
-                            {n.type}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="px-prefix"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    节点名前缀（区分多机场）
+                  </label>
+                  <Input
+                    id="px-prefix"
+                    placeholder="如 [A] 或 [自建] "
+                    value={prefix}
+                    onChange={(e) => setPrefix(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="px-exclude"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    过滤无效节点正则（可选）
+                  </label>
+                  <Input
+                    id="px-exclude"
+                    placeholder="(?i)过期|剩余|官网|流量"
+                    value={excludePattern}
+                    onChange={(e) => setExcludePattern(e.target.value)}
+                    className="font-mono text-xs"
+                  />
+                </div>
+
+                {kind === "subscription" ? (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="px-interval"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Provider 更新周期（秒）
+                    </label>
+                    <Input
+                      id="px-interval"
+                      type="number"
+                      min={300}
+                      value={interval}
+                      onChange={(e) => setInterval(Number(e.target.value))}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="px-dialer"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      前置中转 dialer-proxy（可选）
+                    </label>
+                    <Input
+                      id="px-dialer"
+                      placeholder="如 HK 或 Auto"
+                      value={dialerProxy}
+                      onChange={(e) => setDialerProxy(e.target.value)}
+                    />
                   </div>
                 )}
               </div>
-            );
-          })
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="px-payload"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  {kind === "subscription"
+                    ? "机场订阅链接（自动兼容 Clash YAML、Base64 节点订阅与明文 URI）"
+                    : "粘贴节点链接（每行一条 vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://）或 Clash YAML"}
+                </label>
+                <Textarea
+                  id="px-payload"
+                  required
+                  rows={kind === "subscription" ? 2 : 5}
+                  placeholder={
+                    kind === "subscription"
+                      ? "https://sub.example.com/api/v1/client/subscribe?token=..."
+                      : "vless://uuid@example.com:443?security=reality&sni=www.apple.com&fp=chrome#US-AI-Clean"
+                  }
+                  value={payload}
+                  onChange={(e) => setPayload(e.target.value)}
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              {previewNodes && (
+                <Alert variant="success">
+                  <CheckCircle2 />
+                  <AlertTitle className="text-xs">
+                    解析预览（共 {previewNodes.length} 个节点）
+                  </AlertTitle>
+                  <AlertDescription className="mt-2 flex flex-wrap gap-1.5">
+                    {previewNodes.map((n, idx) => (
+                      <Badge key={idx} variant="success" size="sm">
+                        {n.name} · {n.type.toUpperCase()} ({n.server}:{n.port})
+                      </Badge>
+                    ))}
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" loading={submitting}>
+                  <Plus />
+                  加密保存并拉取节点
+                </Button>
+                {kind === "static" && (
+                  <Button type="button" variant="outline" onClick={handleTestParse}>
+                    测试解析节点
+                  </Button>
+                )}
+                <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <KeyRound className="size-3.5" />
+                  Web Crypto AES-GCM 加密存储
+                </span>
+              </div>
+            </form>
+          </CardPanel>
+        </Card>
+      )}
+
+      {/* Existing Proxy Sources List */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+            已配置的节点源 ({items.length})
+          </h3>
+        </div>
+
+        {loadedOnce && items.length === 0 ? (
+          <Empty>
+            <EmptyMedia>
+              <Server className="size-5" />
+            </EmptyMedia>
+            <EmptyTitle>尚未添加任何节点源</EmptyTitle>
+            <EmptyDescription>
+              添加机场订阅链接或自建静态节点后，系统会自动拉取并去重汇总到下方整合节点池。
+            </EmptyDescription>
+          </Empty>
+        ) : (
+          <div className="space-y-3">
+            {items.map((item) => {
+              const expanded = expandedSourceId === item.id;
+              return (
+                <Card key={item.id}>
+                  <CardPanel className="space-y-3 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-foreground">{item.name}</span>
+                          <Badge variant={item.kind === "subscription" ? "outline" : "info"}>
+                            {item.kind === "subscription" ? "机场订阅" : "静态节点"}
+                          </Badge>
+                          <Badge
+                            variant={
+                              item.lastSyncStatus === "ok"
+                                ? "success"
+                                : item.lastSyncStatus === "fallback"
+                                  ? "warning"
+                                  : item.lastSyncStatus === "error"
+                                    ? "error"
+                                    : "secondary"
+                            }
+                          >
+                            {item.nodeCount} 个节点
+                          </Badge>
+                          {item.prefix && <Badge variant="secondary">前缀: {item.prefix}</Badge>}
+                          {item.dialerProxy && (
+                            <Badge variant="warning">中转: {item.dialerProxy}</Badge>
+                          )}
+                          {!item.enabled && <Badge variant="secondary">已停用</Badge>}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <span className="font-mono">{item.summary}</span>
+                          {item.lastSyncedAt && (
+                            <span>上次同步：{new Date(item.lastSyncedAt).toLocaleString()}</span>
+                          )}
+                        </div>
+
+                        {item.userinfo && <TrafficBar info={item.userinfo} />}
+
+                        {item.lastSyncError && (
+                          <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-destructive-foreground">
+                            <AlertCircle className="size-3.5 shrink-0" />
+                            <span>同步提示：{item.lastSyncError}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => handleSyncOne(item.id)}
+                          disabled={syncingId === item.id}
+                        >
+                          <RefreshCw className={syncingId === item.id ? "animate-spin" : ""} />
+                          拉取节点
+                        </Button>
+                        {item.parsedNodes.length > 0 && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => setExpandedSourceId(expanded ? null : item.id)}
+                          >
+                            {expanded ? <ChevronDown /> : <ChevronRight />}
+                            查看节点
+                          </Button>
+                        )}
+                        <Button size="xs" variant="ghost" onClick={() => handleToggle(item)}>
+                          {item.enabled ? "停用" : "启用"}
+                        </Button>
+                        <Button
+                          size="icon-xs"
+                          variant="destructive-outline"
+                          onClick={() => handleDelete(item.id)}
+                          aria-label="删除节点源"
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {expanded && item.parsedNodes.length > 0 && (
+                      <div className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted/35 p-2">
+                        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {item.parsedNodes.map((n, i) => (
+                            <div
+                              key={`${n.name}-${i}`}
+                              className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs"
+                            >
+                              <span className="truncate font-medium text-foreground">{n.name}</span>
+                              <span className="shrink-0 font-mono text-[10px] uppercase text-muted-foreground">
+                                {n.type}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </CardPanel>
+                </Card>
+              );
+            })}
+          </div>
         )}
-      </div>
+      </section>
 
       {/* Unified Merged Node Pool */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-indigo-400" />
-            <h3 className="text-sm font-semibold text-slate-100">
-              整合节点池（共 {pool?.totalCount ?? 0} 个去重可用节点）
-            </h3>
+      <Frame>
+        <FrameHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Layers className="size-4 text-muted-foreground" />
+            <FrameTitle>整合节点池（共 {pool?.totalCount ?? 0} 个去重可用节点）</FrameTitle>
             {pool?.mergedUserinfo && (
               <Badge variant="success">{formatUserinfo(pool.mergedUserinfo)}</Badge>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <select
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
               aria-label="按订阅源筛选"
+              size="sm"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-200"
+              className="w-auto"
             >
               <option value="all">全部来源 ({pool?.sources.length ?? 0})</option>
               {(pool?.sources ?? []).map((s) => (
@@ -552,13 +656,14 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   {s.name} ({s.nodeCount})
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               aria-label="按协议筛选"
+              size="sm"
               value={protoFilter}
               onChange={(e) => setProtoFilter(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-slate-200"
+              className="w-auto font-mono"
             >
               <option value="all">全部协议</option>
               {allProtocols.map((p) => (
@@ -566,63 +671,70 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   {p.toUpperCase()}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
+            <div className="relative w-44 sm:w-52">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
                 type="search"
+                size="sm"
                 placeholder="搜索节点名/地址..."
                 value={nodeSearch}
                 onChange={(e) => setNodeSearch(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 py-1.5 pr-3 pl-8 text-xs text-slate-100"
+                className="pl-8"
               />
             </div>
           </div>
-        </div>
+        </FrameHeader>
 
-        {filteredPoolNodes.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-            暂无可展示的整合节点。请先添加订阅源并点击「拉取节点」，所有启用的订阅节点将在此自动去重合并。
-          </div>
-        ) : (
-          <div className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 border-b border-slate-800 bg-slate-900 text-slate-400">
-                <tr>
-                  <th className="px-3 py-2 font-medium">#</th>
-                  <th className="px-3 py-2 font-medium">最终节点名（去重后）</th>
-                  <th className="px-3 py-2 font-medium">协议</th>
-                  <th className="px-3 py-2 font-medium">来源</th>
-                  <th className="px-3 py-2 font-medium">服务器地址</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                {filteredPoolNodes.map((n, idx) => (
-                  <tr key={`${n.name}-${idx}`} className="hover:bg-slate-900/70">
-                    <td className="px-3 py-2 font-mono text-slate-500">{idx + 1}</td>
-                    <td className="px-3 py-2 font-medium text-slate-100">
-                      {n.name}
-                      {n.dialerProxy && (
-                        <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                          via {n.dialerProxy}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge variant="indigo">{n.type.toUpperCase()}</Badge>
-                    </td>
-                    <td className="px-3 py-2 text-slate-400">{n.sourceName}</td>
-                    <td className="px-3 py-2 font-mono text-slate-400">
-                      {n.server}:{n.port}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+        <FramePanel className="overflow-hidden p-0">
+          {filteredPoolNodes.length === 0 ? (
+            <div className="p-8 text-center text-xs text-muted-foreground">
+              暂无可展示的整合节点。请先添加订阅源并点击「拉取节点」，所有启用的订阅节点将在此自动去重合并。
+            </div>
+          ) : (
+            <div className="max-h-96 overflow-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-12">#</TableHead>
+                    <TableHead>最终节点名（去重后）</TableHead>
+                    <TableHead>协议</TableHead>
+                    <TableHead>来源</TableHead>
+                    <TableHead>服务器地址</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredPoolNodes.map((n, idx) => (
+                    <TableRow key={`${n.name}-${idx}`}>
+                      <TableCell className="font-mono tabular-nums text-muted-foreground">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="font-medium text-foreground">
+                        <span>{n.name}</span>
+                        {n.dialerProxy && (
+                          <Badge size="sm" variant="warning" className="ml-2">
+                            via {n.dialerProxy}
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge size="sm" variant="outline" className="font-mono">
+                          {n.type.toUpperCase()}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{n.sourceName}</TableCell>
+                      <TableCell className="font-mono text-muted-foreground">
+                        {n.server}:{n.port}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </FramePanel>
+      </Frame>
     </div>
   );
 }

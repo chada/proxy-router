@@ -24,7 +24,11 @@ import {
   type ProxyGroupValidationErrors,
 } from "@shared/proxyGroupValidation";
 import type { AggregatedNodesResponse, ProxySourceListItem } from "@web/lib/api";
-import { Badge } from "@web/components/Badge";
+import { cn } from "@web/lib/utils";
+import { Alert, AlertDescription } from "@web/components/ui/alert";
+import { Badge } from "@web/components/ui/badge";
+import { Button } from "@web/components/ui/button";
+import { Input, Select } from "@web/components/ui/input";
 
 interface ProxyGroupModalProps {
   open: boolean;
@@ -122,12 +126,10 @@ export function ProxyGroupModal({
   const [submitted, setSubmitted] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
-  // Node picker search/filters
   const [nodeQuery, setNodeQuery] = useState("");
   const [nodeSourceFilter, setNodeSourceFilter] = useState("all");
   const [nodeProtoFilter, setNodeProtoFilter] = useState("all");
 
-  // Reset form whenever modal opens
   useEffect(() => {
     if (open) {
       const base = initialGroup ? structuredClone(initialGroup) : createEmptyGroup();
@@ -153,7 +155,6 @@ export function ProxyGroupModal({
     }
   }, [open, initialGroup]);
 
-  // Open/close native <dialog>
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -164,7 +165,6 @@ export function ProxyGroupModal({
     }
   }, [open]);
 
-  // Light-dismiss fallback for browsers without native closedby="any" (e.g., Safari)
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
@@ -209,7 +209,6 @@ export function ProxyGroupModal({
     }
   }
 
-  // Other available proxy groups (excluding self) + built-ins
   const otherGroupNames = useMemo(
     () =>
       allGroups
@@ -242,7 +241,6 @@ export function ProxyGroupModal({
     });
   }, [poolNodes, nodeQuery, nodeSourceFilter, nodeProtoFilter]);
 
-  // Real-time dynamically matched nodes (mirrors Clash compiler resolveMatchedNodesForGroup)
   const dynamicMatchedNodes = useMemo(() => {
     if (errors.filter || errors.excludeFilter) return [];
     const hasSourceScope = (form.sourceIds ?? []).length > 0;
@@ -271,7 +269,6 @@ export function ProxyGroupModal({
     errors.excludeFilter,
   ]);
 
-  // Final deduplicated effective members preview
   const effectiveMembers = useMemo(() => {
     const list = [...(form.proxies ?? [])];
     for (const nodeName of dynamicMatchedNodes) {
@@ -345,7 +342,6 @@ export function ProxyGroupModal({
     setSubmitted(true);
 
     if (hasValidationErrors(errors)) {
-      // Focus the first invalid control for keyboard & screen-reader users
       if (errors.name) nameInputRef.current?.focus();
       else if (errors.url) urlInputRef.current?.focus();
       else if (errors.interval) intervalInputRef.current?.focus();
@@ -389,54 +385,53 @@ export function ProxyGroupModal({
       {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       onClose={handleDialogClose}
-      className="m-auto max-h-[90vh] w-[min(96vw,54rem)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 p-0 text-slate-100 shadow-2xl"
+      className="m-auto max-h-[90vh] w-[min(96vw,54rem)] overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground shadow-xl"
     >
-      {/* Single polite live region for validation error announcements */}
       <div aria-live="polite" className="sr-only">
         {liveAnnouncement}
       </div>
 
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/95 px-5 py-4">
+      <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
         <div>
-          <h2 id={titleId} className="text-base font-semibold text-slate-50">
+          <h2 id={titleId} className="font-heading text-base font-semibold text-foreground">
             {editingIndex === null ? "新建策略组 (Proxy Group)" : `编辑策略组 — ${initialGroup?.name}`}
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-muted-foreground">
             目标客户端：{targetClient} · 配置策略类型、协议参数、显式勾选节点与动态筛选规则
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           onClick={() => dialogRef.current?.close()}
           aria-label="关闭弹窗"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
         >
-          <X className="h-4 w-4" />
-        </button>
+          <X className="size-4" />
+        </Button>
       </div>
 
-      {/* Scrollable Form Body */}
+      {/* Scrollable Body */}
       <form
         id={`${baseId}-form`}
         noValidate
         onSubmit={handleSubmit}
         className="flex-1 space-y-5 overflow-y-auto px-5 py-5"
       >
-        {/* 1. Name & Strategy Type */}
+        {/* 1. Basic Info */}
         <section className="space-y-4">
           <div className="grid gap-4 md:grid-cols-12">
             <div className="md:col-span-6">
               <label
                 htmlFor={`${baseId}-name`}
-                className="mb-1 block text-xs font-medium text-slate-200"
+                className="mb-1 block text-xs font-medium text-foreground"
               >
-                策略组名称 <span className="text-rose-400">*</span>
+                策略组名称 <span className="text-destructive">*</span>
               </label>
-              <span id={`${baseId}-name-hint`} className="mb-1.5 block text-[11px] text-slate-400">
+              <span id={`${baseId}-name-hint`} className="mb-1.5 block text-[11px] text-muted-foreground">
                 1–60 字符，不能包含英文逗号 (,)，不可与内置保留词或已有组重名
               </span>
-              <input
+              <Input
                 ref={nameInputRef}
                 id={`${baseId}-name`}
                 type="text"
@@ -451,49 +446,48 @@ export function ProxyGroupModal({
                 aria-describedby={
                   nameErr ? `${baseId}-name-hint ${baseId}-name-err` : `${baseId}-name-hint`
                 }
-                className="pr-field w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                className="pr-field"
               />
               {nameErr && (
                 <p
                   id={`${baseId}-name-err`}
-                  className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                  className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>错误：{nameErr}</span>
                 </p>
               )}
             </div>
 
             <div className="flex flex-col justify-end gap-2 md:col-span-6">
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
                 <input
                   type="checkbox"
                   checked={Boolean(form.hidden)}
                   onChange={(e) => setForm({ ...form, hidden: e.target.checked })}
                 />
                 <span>
-                  <strong className="text-slate-200">hidden</strong> — 在 Clash/Mihomo
-                  面板隐藏此辅助策略组
+                  <strong className="font-semibold">hidden</strong> — 在 Clash/Mihomo 面板隐藏此辅助组
                 </span>
               </label>
               {isHealthCheckType && (
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
                   <input
                     type="checkbox"
                     checked={form.lazy !== false}
                     onChange={(e) => setForm({ ...form, lazy: e.target.checked })}
                   />
                   <span>
-                    <strong className="text-slate-200">lazy</strong> — 懒惰测速（仅在被流量命中时测速，省路由器资源）
+                    <strong className="font-semibold">lazy</strong> — 懒惰测速（仅被流量命中时测速）
                   </span>
                 </label>
               )}
             </div>
           </div>
 
-          {/* Group Type Selector */}
+          {/* Strategy Type */}
           <div>
-            <span className="mb-1.5 block text-xs font-medium text-slate-200">策略类型</span>
+            <span className="mb-1.5 block text-xs font-medium text-foreground">策略类型</span>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {GROUP_TYPE_META.map((item) => {
                 const active = form.type === item.type;
@@ -502,14 +496,15 @@ export function ProxyGroupModal({
                     key={item.type}
                     type="button"
                     onClick={() => setForm({ ...form, type: item.type })}
-                    className={`rounded-xl border p-2.5 text-left transition ${
+                    className={cn(
+                      "cursor-pointer rounded-xl border p-2.5 text-left transition-all",
                       active
-                        ? "border-indigo-500 bg-indigo-500/15 text-slate-50 ring-1 ring-indigo-500/40"
-                        : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
-                    }`}
+                        ? "border-foreground/40 bg-accent text-foreground shadow-xs/5 ring-1 ring-foreground/15"
+                        : "border-border bg-background text-muted-foreground hover:border-foreground/20 hover:text-foreground"
+                    )}
                   >
-                    <div className="text-xs font-semibold">{item.label}</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                    <div className="text-xs font-semibold text-foreground">{item.label}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                       {item.desc}
                     </div>
                   </button>
@@ -519,47 +514,48 @@ export function ProxyGroupModal({
           </div>
         </section>
 
-        {/* 2. Protocol-Specific Health Check / Strategy Settings */}
+        {/* 2. Health Check Settings */}
         {isHealthCheckType && (
-          <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-            <h3 className="text-xs font-semibold tracking-wide text-indigo-300 uppercase">
+          <section className="space-y-3 rounded-xl border border-border bg-muted/32 p-4">
+            <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
               {form.type} 协议测速与调度参数
             </h3>
 
             <div className="grid gap-3 md:grid-cols-12">
               <div className="md:col-span-6">
                 <div className="mb-1 flex items-center justify-between">
-                  <label htmlFor={`${baseId}-url`} className="text-xs font-medium text-slate-300">
-                    测速 URL <span className="text-rose-400">*</span>
+                  <label htmlFor={`${baseId}-url`} className="text-xs font-medium text-foreground">
+                    测速 URL <span className="text-destructive">*</span>
                   </label>
-                  <div className="flex gap-1 text-[10px]">
-                    <button
-                      type="button"
+                  <div className="flex gap-1">
+                    <Button
+                      variant="outline"
+                      size="xs"
                       onClick={() =>
                         setForm({ ...form, url: "https://www.gstatic.com/generate_204" })
                       }
-                      className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300 hover:bg-slate-700"
                     >
                       gstatic
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="xs"
                       onClick={() =>
                         setForm({ ...form, url: "https://cp.cloudflare.com/generate_204" })
                       }
-                      className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300 hover:bg-slate-700"
                     >
                       cloudflare
-                    </button>
+                    </Button>
                   </div>
                 </div>
-                <span id={`${baseId}-url-hint`} className="mb-1 block text-[11px] text-slate-500">
+                <span id={`${baseId}-url-hint`} className="mb-1 block text-[11px] text-muted-foreground">
                   需返回 HTTP 204 的连通性检测地址
                 </span>
-                <input
+                <Input
                   ref={urlInputRef}
                   id={`${baseId}-url`}
                   type="url"
+                  size="sm"
                   required
                   value={form.url ?? ""}
                   onChange={(e) => setForm({ ...form, url: e.target.value })}
@@ -568,14 +564,14 @@ export function ProxyGroupModal({
                   aria-describedby={
                     urlErr ? `${baseId}-url-hint ${baseId}-url-err` : `${baseId}-url-hint`
                   }
-                  className="pr-field w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                  className="pr-field font-mono"
                 />
                 {urlErr && (
                   <p
                     id={`${baseId}-url-err`}
-                    className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                    className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                   >
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>错误：{urlErr}</span>
                   </p>
                 )}
@@ -584,20 +580,21 @@ export function ProxyGroupModal({
               <div className="md:col-span-3">
                 <label
                   htmlFor={`${baseId}-interval`}
-                  className="mb-1 block text-xs font-medium text-slate-300"
+                  className="mb-1 block text-xs font-medium text-foreground"
                 >
-                  测速间隔 (秒) <span className="text-rose-400">*</span>
+                  测速间隔 (秒) <span className="text-destructive">*</span>
                 </label>
                 <span
                   id={`${baseId}-interval-hint`}
-                  className="mb-1 block text-[11px] text-slate-500"
+                  className="mb-1 block text-[11px] text-muted-foreground"
                 >
                   范围 30–86400
                 </span>
-                <input
+                <Input
                   ref={intervalInputRef}
                   id={`${baseId}-interval`}
                   type="number"
+                  size="sm"
                   min={30}
                   max={86400}
                   step={1}
@@ -611,14 +608,14 @@ export function ProxyGroupModal({
                       ? `${baseId}-interval-hint ${baseId}-interval-err`
                       : `${baseId}-interval-hint`
                   }
-                  className="pr-field w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                  className="pr-field font-mono"
                 />
                 {intervalErr && (
                   <p
                     id={`${baseId}-interval-err`}
-                    className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                    className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                   >
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>错误：{intervalErr}</span>
                   </p>
                 )}
@@ -628,20 +625,21 @@ export function ProxyGroupModal({
                 <div className="md:col-span-3">
                   <label
                     htmlFor={`${baseId}-tolerance`}
-                    className="mb-1 block text-xs font-medium text-slate-300"
+                    className="mb-1 block text-xs font-medium text-foreground"
                   >
                     切换容差 (ms)
                   </label>
                   <span
                     id={`${baseId}-tolerance-hint`}
-                    className="mb-1 block text-[11px] text-slate-500"
+                    className="mb-1 block text-[11px] text-muted-foreground"
                   >
-                    范围 0–2000，防频繁切换
+                    范围 0–2000，防抖动
                   </span>
-                  <input
+                  <Input
                     ref={toleranceInputRef}
                     id={`${baseId}-tolerance`}
                     type="number"
+                    size="sm"
                     min={0}
                     max={2000}
                     step={1}
@@ -654,14 +652,14 @@ export function ProxyGroupModal({
                         ? `${baseId}-tolerance-hint ${baseId}-tolerance-err`
                         : `${baseId}-tolerance-hint`
                     }
-                    className="pr-field w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                    className="pr-field font-mono"
                   />
                   {toleranceErr && (
                     <p
                       id={`${baseId}-tolerance-err`}
-                      className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                      className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                     >
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>错误：{toleranceErr}</span>
                     </p>
                   )}
@@ -672,33 +670,33 @@ export function ProxyGroupModal({
                 <div className="md:col-span-3">
                   <label
                     htmlFor={`${baseId}-strategy`}
-                    className="mb-1 block text-xs font-medium text-slate-300"
+                    className="mb-1 block text-xs font-medium text-foreground"
                   >
                     负载均衡策略
                   </label>
-                  <span className="mb-1 block text-[11px] text-slate-500">
-                    AI/登录态推荐 consistent-hashing
+                  <span className="mb-1 block text-[11px] text-muted-foreground">
+                    AI 推荐 consistent-hashing
                   </span>
-                  <select
+                  <Select
                     id={`${baseId}-strategy`}
+                    size="sm"
                     value={form.strategy ?? "consistent-hashing"}
                     onChange={(e) =>
                       setForm({ ...form, strategy: e.target.value as LoadBalanceStrategy })
                     }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
                   >
                     {LOAD_BALANCE_STRATEGIES.map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>
 
             {form.type === "load-balance" && (
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-muted-foreground">
                 {STRATEGY_LABELS[form.strategy ?? "consistent-hashing"].title}：
                 {STRATEGY_LABELS[form.strategy ?? "consistent-hashing"].hint}
               </p>
@@ -706,70 +704,67 @@ export function ProxyGroupModal({
           </section>
         )}
 
-        {/* 3. Explicit Selection: Downstream Groups + Manual Node Picker */}
-        <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-4">
+        {/* 3. Explicit Selection */}
+        <section className="space-y-4 rounded-xl border border-border bg-muted/32 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold tracking-wide text-slate-200 uppercase">
+              <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
                 显式成员选择（下级策略组 + 手动勾选节点）
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-muted-foreground">
                 排在前面的项优先级更高（决定 select 默认项及 fallback 故障转移顺序）
               </p>
             </div>
-            <Badge variant={form.proxies.length > 0 ? "indigo" : "neutral"}>
+            <Badge variant={form.proxies.length > 0 ? "default" : "secondary"}>
               已显式选择 {form.proxies.length} 项
             </Badge>
           </div>
 
-          {/* Selected Ordered Pills */}
           {form.proxies.length > 0 && (
             <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-400">
+              <span className="text-[11px] font-medium text-muted-foreground">
                 当前显式成员顺序（可上下调序或移除）：
               </span>
-              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border bg-background p-2">
                 {form.proxies.map((member, idx) => {
-                  const isGroup = otherGroupNames.includes(member);
                   const isBuiltIn = builtInPolicies.includes(member);
                   return (
                     <div
                       key={`${member}-${idx}`}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
                         isBuiltIn
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                          : isGroup
-                            ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-200"
-                            : "border-slate-700 bg-slate-800 text-slate-200"
-                      }`}
+                          ? "border-success/30 bg-success/8 text-success-foreground"
+                          : "border-border bg-muted/60 text-foreground"
+                      )}
                     >
-                      <span className="font-mono text-[10px] text-slate-400">{idx + 1}.</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">{idx + 1}.</span>
                       <span className="max-w-[180px] truncate">{member}</span>
                       <button
                         type="button"
                         onClick={() => moveExplicitMember(idx, -1)}
                         disabled={idx === 0}
                         aria-label={`上移 ${member}`}
-                        className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                        className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
                       >
-                        <ArrowUp className="h-3 w-3" />
+                        <ArrowUp className="size-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => moveExplicitMember(idx, 1)}
                         disabled={idx === form.proxies.length - 1}
                         aria-label={`下移 ${member}`}
-                        className="rounded p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                        className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
                       >
-                        <ArrowDown className="h-3 w-3" />
+                        <ArrowDown className="size-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => toggleExplicitMember(member)}
                         aria-label={`移除 ${member}`}
-                        className="rounded p-0.5 text-slate-400 hover:text-rose-400"
+                        className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-destructive-foreground"
                       >
-                        <X className="h-3 w-3" />
+                        <X className="size-3" />
                       </button>
                     </div>
                   );
@@ -780,27 +775,25 @@ export function ProxyGroupModal({
 
           {/* Downstream Proxy Groups & Built-in Policies */}
           <div className="space-y-1.5">
-            <span className="text-[11px] font-medium text-slate-400">
+            <span className="text-[11px] font-medium text-muted-foreground">
               快捷引用下级策略组 / 内置策略：
             </span>
             <div className="flex flex-wrap gap-1.5">
               {[...otherGroupNames, ...builtInPolicies].map((item) => {
                 const selected = form.proxies.includes(item);
-                const isBuiltIn = builtInPolicies.includes(item);
                 return (
                   <button
                     key={item}
                     type="button"
                     onClick={() => toggleExplicitMember(item)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition ${
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
                       selected
-                        ? "border-indigo-500 bg-indigo-600/25 text-indigo-100"
-                        : isBuiltIn
-                          ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-300 hover:bg-emerald-500/15"
-                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
-                    }`}
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:bg-accent"
+                    )}
                   >
-                    {selected && <Check className="h-3 w-3 text-indigo-300" />}
+                    {selected && <Check className="size-3" />}
                     <span>{item}</span>
                   </button>
                 );
@@ -809,54 +802,48 @@ export function ProxyGroupModal({
           </div>
 
           {/* Searchable Explicit Node Picker */}
-          <div className="space-y-2 border-t border-slate-800/80 pt-3">
+          <div className="space-y-2 border-t border-border pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200">
-                <CheckSquare className="h-3.5 w-3.5 text-sky-400" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <CheckSquare className="size-3.5 text-muted-foreground" />
                 手动勾选具体节点（整合节点池共 {poolNodes.length} 个）
               </span>
               {filteredPickerNodes.length > 0 && (
-                <div className="flex gap-1.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={selectAllFilteredNodes}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-200 hover:bg-slate-700"
-                  >
+                <div className="flex gap-1.5">
+                  <Button variant="outline" size="xs" onClick={selectAllFilteredNodes}>
                     全选当前 ({filteredPickerNodes.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deselectAllFilteredNodes}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
-                  >
+                  </Button>
+                  <Button variant="ghost" size="xs" onClick={deselectAllFilteredNodes}>
                     取消当前
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
 
             {poolNodes.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-800 p-3 text-xs text-slate-500">
+              <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
                 整合节点池暂无节点，可先到「节点与订阅」页拉取机场订阅，或直接在下方配置正则筛选规则。
               </p>
             ) : (
               <>
-                <div className="flex flex-wrap gap-2 text-xs">
+                <div className="flex flex-wrap gap-2">
                   <div className="relative min-w-[160px] flex-1">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                    <input
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
                       type="search"
+                      size="sm"
                       placeholder="按节点名/服务器筛选..."
                       value={nodeQuery}
                       onChange={(e) => setNodeQuery(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 py-1.5 pr-3 pl-8 text-xs text-slate-100"
+                      className="pl-8"
                     />
                   </div>
-                  <select
+                  <Select
                     aria-label="按来源筛选节点"
+                    size="sm"
                     value={nodeSourceFilter}
                     onChange={(e) => setNodeSourceFilter(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
+                    className="w-auto"
                   >
                     <option value="all">全部来源</option>
                     {proxySources.map((s) => (
@@ -864,12 +851,13 @@ export function ProxyGroupModal({
                         {s.name}
                       </option>
                     ))}
-                  </select>
-                  <select
+                  </Select>
+                  <Select
                     aria-label="按协议筛选节点"
+                    size="sm"
                     value={nodeProtoFilter}
                     onChange={(e) => setNodeProtoFilter(e.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-xs text-slate-200"
+                    className="w-auto font-mono"
                   >
                     <option value="all">全部协议</option>
                     {allProtocols.map((p) => (
@@ -877,12 +865,12 @@ export function ProxyGroupModal({
                         {p.toUpperCase()}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
-                <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-900/80 p-2 sm:grid-cols-2">
+                <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-lg border border-border bg-background p-2 sm:grid-cols-2">
                   {filteredPickerNodes.length === 0 ? (
-                    <p className="col-span-2 py-4 text-center text-xs text-slate-500">
+                    <p className="col-span-2 py-4 text-center text-xs text-muted-foreground">
                       无匹配节点
                     </p>
                   ) : (
@@ -891,11 +879,12 @@ export function ProxyGroupModal({
                       return (
                         <label
                           key={`${n.sourceId}-${n.name}`}
-                          className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                          className={cn(
+                            "flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors",
                             checked
-                              ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-100"
-                              : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700"
-                          }`}
+                              ? "border-foreground/30 bg-accent text-foreground"
+                              : "border-border bg-card text-foreground hover:bg-accent/50"
+                          )}
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <input
@@ -905,9 +894,9 @@ export function ProxyGroupModal({
                             />
                             <span className="truncate font-medium">{n.name}</span>
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                          <Badge variant="secondary" size="sm" className="font-mono">
                             {n.type.toUpperCase()}
-                          </span>
+                          </Badge>
                         </label>
                       );
                     })
@@ -918,18 +907,18 @@ export function ProxyGroupModal({
           </div>
         </section>
 
-        {/* 4. Dynamic Matching Rules (Sources + Regex) */}
-        <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+        {/* 4. Dynamic Matching Rules */}
+        <section className="space-y-3 rounded-xl border border-border bg-muted/32 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold tracking-wide text-slate-200 uppercase">
+              <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
                 动态节点匹配规则（机场更新时自动同步新节点）
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-muted-foreground">
                 可与上方手动勾选叠加使用；系统自动去重合并
               </p>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
               <input
                 type="checkbox"
                 checked={form.includeAllProxies}
@@ -943,8 +932,8 @@ export function ProxyGroupModal({
           </div>
 
           {proxySources.length > 0 && (
-            <div className="space-y-1">
-              <span className="text-[11px] text-slate-400">
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-muted-foreground">
                 限定节点来源（不勾选则匹配当前方案绑定的全部源）：
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -955,15 +944,16 @@ export function ProxyGroupModal({
                       key={s.id}
                       type="button"
                       onClick={() => toggleSourceId(s.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
+                      className={cn(
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
                         active
-                          ? "border-sky-500/60 bg-sky-500/15 text-sky-200"
-                          : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
-                      }`}
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background text-foreground hover:bg-accent"
+                      )}
                     >
-                      {active && <Check className="h-3 w-3" />}
+                      {active && <Check className="size-3" />}
                       <span>{s.name}</span>
-                      <span className="text-[10px] text-slate-500">({s.nodeCount})</span>
+                      <span className="text-[10px] opacity-70">({s.nodeCount})</span>
                     </button>
                   );
                 })}
@@ -975,17 +965,18 @@ export function ProxyGroupModal({
             <div>
               <label
                 htmlFor={`${baseId}-filter`}
-                className="mb-1 block text-xs font-medium text-slate-300"
+                className="mb-1 block text-xs font-medium text-foreground"
               >
                 包含正则 (filter)
               </label>
-              <span id={`${baseId}-filter-hint`} className="mb-1 block text-[11px] text-slate-500">
+              <span id={`${baseId}-filter-hint`} className="mb-1 block text-[11px] text-muted-foreground">
                 支持 (?i) 忽略大小写，如 (?i)港|HK|Hong Kong
               </span>
-              <input
+              <Input
                 ref={filterInputRef}
                 id={`${baseId}-filter`}
                 type="text"
+                size="sm"
                 placeholder="留空则不按名称限定"
                 value={form.filter ?? ""}
                 onChange={(e) => setForm({ ...form, filter: e.target.value })}
@@ -994,14 +985,14 @@ export function ProxyGroupModal({
                 aria-describedby={
                   filterErr ? `${baseId}-filter-hint ${baseId}-filter-err` : `${baseId}-filter-hint`
                 }
-                className="pr-field w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                className="pr-field font-mono"
               />
               {filterErr && (
                 <p
                   id={`${baseId}-filter-err`}
-                  className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                  className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>错误：{filterErr}</span>
                 </p>
               )}
@@ -1014,7 +1005,7 @@ export function ProxyGroupModal({
                       setTouched((prev) => ({ ...prev, filter: true, members: true }));
                       setForm({ ...form, filter: p.regex });
                     }}
-                    className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400 hover:border-indigo-500/40 hover:text-indigo-300"
+                    className="cursor-pointer rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     {p.label}
                   </button>
@@ -1026,29 +1017,30 @@ export function ProxyGroupModal({
               <div className="mb-1 flex items-center justify-between">
                 <label
                   htmlFor={`${baseId}-exclude`}
-                  className="text-xs font-medium text-slate-300"
+                  className="text-xs font-medium text-foreground"
                 >
                   排除正则 (exclude-filter)
                 </label>
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="xs"
                   onClick={() => {
                     setTouched((prev) => ({ ...prev, excludeFilter: true }));
                     setForm({ ...form, excludeFilter: DEFAULT_EXCLUDE_JUNK });
                   }}
-                  className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-indigo-300 hover:bg-slate-700"
                 >
-                  <Sparkles className="h-2.5 w-2.5" />
-                  排除公告/流量节点
-                </button>
+                  <Sparkles className="size-3" />
+                  排除公告/流量
+                </Button>
               </div>
-              <span id={`${baseId}-exclude-hint`} className="mb-1 block text-[11px] text-slate-500">
+              <span id={`${baseId}-exclude-hint`} className="mb-1 block text-[11px] text-muted-foreground">
                 匹配此正则的节点将从动态结果中排除
               </span>
-              <input
+              <Input
                 ref={excludeInputRef}
                 id={`${baseId}-exclude`}
                 type="text"
+                size="sm"
                 placeholder="例如 (?i)过期|剩余|官网|倍率"
                 value={form.excludeFilter ?? ""}
                 onChange={(e) => setForm({ ...form, excludeFilter: e.target.value })}
@@ -1059,14 +1051,14 @@ export function ProxyGroupModal({
                     ? `${baseId}-exclude-hint ${baseId}-exclude-err`
                     : `${baseId}-exclude-hint`
                 }
-                className="pr-field w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                className="pr-field font-mono"
               />
               {excludeErr && (
                 <p
                   id={`${baseId}-exclude-err`}
-                  className="mt-1 flex items-center gap-1 text-xs text-rose-400"
+                  className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>错误：{excludeErr}</span>
                 </p>
               )}
@@ -1074,11 +1066,11 @@ export function ProxyGroupModal({
           </div>
         </section>
 
-        {/* 5. Live Effective Members Preview + Global Validation Errors */}
-        <section className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 space-y-2">
+        {/* 5. Live Effective Members Preview */}
+        <section className="space-y-2 rounded-xl border border-border bg-muted/40 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
-              <Layers className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <Layers className="size-3.5 text-success" />
               最终生效成员预览（显式 {form.proxies.length} + 动态匹配 {dynamicMatchedNodes.length}{" "}
               → 去重后 {effectiveMembers.length} 项）
             </span>
@@ -1090,15 +1082,12 @@ export function ProxyGroupModal({
           {effectiveMembers.length > 0 && (
             <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
               {effectiveMembers.slice(0, 40).map((m) => (
-                <span
-                  key={m}
-                  className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-300 ring-1 ring-slate-800"
-                >
+                <Badge key={m} variant="outline" size="sm" className="font-mono font-normal">
                   {m}
-                </span>
+                </Badge>
               ))}
               {effectiveMembers.length > 40 && (
-                <span className="px-2 py-0.5 text-[11px] text-slate-500">
+                <span className="px-1.5 py-0.5 text-[11px] text-muted-foreground">
                   ...共 {effectiveMembers.length} 项
                 </span>
               )}
@@ -1106,18 +1095,18 @@ export function ProxyGroupModal({
           )}
 
           {(membersErr || cycleErr) && (
-            <div className="space-y-1 pt-1">
+            <div className="space-y-1.5 pt-1">
               {cycleErr && (
-                <p className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>错误：{cycleErr}</span>
-                </p>
+                <Alert variant="error">
+                  <AlertCircle />
+                  <AlertDescription>错误：{cycleErr}</AlertDescription>
+                </Alert>
               )}
               {membersErr && (
-                <p className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>错误：{membersErr}</span>
-                </p>
+                <Alert variant="error">
+                  <AlertCircle />
+                  <AlertDescription>错误：{membersErr}</AlertDescription>
+                </Alert>
               )}
             </div>
           )}
@@ -1125,25 +1114,17 @@ export function ProxyGroupModal({
       </form>
 
       {/* Footer */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-5 py-3.5">
-        <span className="text-[11px] text-slate-500">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 px-5 py-3.5">
+        <span className="text-[11px] text-muted-foreground">
           确认后请记得点击页面右上角「保存配置」写入数据库
         </span>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
+          <Button variant="outline" size="sm" onClick={() => dialogRef.current?.close()}>
             取消
-          </button>
-          <button
-            type="submit"
-            form={`${baseId}-form`}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500"
-          >
+          </Button>
+          <Button type="submit" size="sm" form={`${baseId}-form`}>
             {editingIndex === null ? "添加策略组" : "应用修改"}
-          </button>
+          </Button>
         </div>
       </div>
     </dialog>
