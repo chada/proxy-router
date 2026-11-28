@@ -21,7 +21,9 @@ import {
   testNodeMatchesGroupRegex,
   validateProxyGroup,
   type ProxyGroupValidationErrors,
+  type ProxyGroupValidationMessages,
 } from "@shared/proxyGroupValidation";
+import { useI18n, type TranslationKey } from "@web/i18n";
 import type { AggregatedNodesResponse, ProxySourceListItem } from "@web/lib/api";
 import { cn } from "@web/lib/utils";
 import { Alert, AlertDescription } from "@web/components/ui/alert";
@@ -42,47 +44,50 @@ interface ProxyGroupModalProps {
 
 const GROUP_TYPE_META: Array<{
   type: ProxyGroupType;
-  label: string;
-  desc: string;
+  labelKey: TranslationKey;
+  descKey: TranslationKey;
 }> = [
-  { type: "select", label: "手动选择 (select)", desc: "手动切换节点或下级策略组，适合主出口与 AI 分流" },
-  { type: "url-test", label: "自动测速 (url-test)", desc: "定时测速自动选最低延迟节点，按容差防抖动" },
-  { type: "fallback", label: "故障转移 (fallback)", desc: "严格按列表顺序优先使用首个可用节点" },
-  { type: "load-balance", label: "负载均衡 (load-balance)", desc: "按哈希或轮询将请求分散到多个可用节点" },
+  { type: "select", labelKey: "proxyGroupModal.types.select.label", descKey: "proxyGroupModal.types.select.desc" },
+  { type: "url-test", labelKey: "proxyGroupModal.types.urlTest.label", descKey: "proxyGroupModal.types.urlTest.desc" },
+  { type: "fallback", labelKey: "proxyGroupModal.types.fallback.label", descKey: "proxyGroupModal.types.fallback.desc" },
+  { type: "load-balance", labelKey: "proxyGroupModal.types.loadBalance.label", descKey: "proxyGroupModal.types.loadBalance.desc" },
 ];
 
-const STRATEGY_LABELS: Record<LoadBalanceStrategy, { title: string; hint: string }> = {
+const STRATEGY_LABEL_KEYS: Record<
+  LoadBalanceStrategy,
+  { titleKey: TranslationKey; hintKey: TranslationKey }
+> = {
   "consistent-hashing": {
-    title: "consistent-hashing（一致性哈希 · 推荐）",
-    hint: "相同目标域名固定走同一节点，访问 AI/银行不易触发风控",
+    titleKey: "proxyGroupModal.strategies.consistentHashing.title",
+    hintKey: "proxyGroupModal.strategies.consistentHashing.hint",
   },
   "sticky-sessions": {
-    title: "sticky-sessions（粘性会话）",
-    hint: "同一源地址+目标在会话期间保持同一出口节点",
+    titleKey: "proxyGroupModal.strategies.stickySessions.title",
+    hintKey: "proxyGroupModal.strategies.stickySessions.hint",
   },
   "round-robin": {
-    title: "round-robin（轮询）",
-    hint: "按请求轮流分配节点，适合纯下载/爬虫场景",
+    titleKey: "proxyGroupModal.strategies.roundRobin.title",
+    hintKey: "proxyGroupModal.strategies.roundRobin.hint",
   },
 };
 
-const REGION_FILTER_PRESETS: Array<{ label: string; regex: string }> = [
-  { label: "香港", regex: "(?i)🇭🇰|港|HK|Hong\\s?Kong" },
-  { label: "台湾", regex: "(?i)🇹🇼|台|TW|Taiwan|Taipei|台北|高雄" },
-  { label: "日本", regex: "(?i)🇯🇵|日本|日区|JP|Japan|Tokyo|Osaka|大阪" },
-  { label: "新加坡", regex: "(?i)🇸🇬|新|SG|Singapore|狮城" },
+const REGION_FILTER_PRESETS: Array<{ labelKey: TranslationKey; regex: string }> = [
+  { labelKey: "proxyGroupModal.regions.hk", regex: "(?i)🇭🇰|港|HK|Hong\\s?Kong" },
+  { labelKey: "proxyGroupModal.regions.tw", regex: "(?i)🇹🇼|台|TW|Taiwan|Taipei|台北|高雄" },
+  { labelKey: "proxyGroupModal.regions.jp", regex: "(?i)🇯🇵|日本|日区|JP|Japan|Tokyo|Osaka|大阪" },
+  { labelKey: "proxyGroupModal.regions.sg", regex: "(?i)🇸🇬|新|SG|Singapore|狮城" },
   {
-    label: "美国",
+    labelKey: "proxyGroupModal.regions.us",
     regex:
       "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|达拉斯|芝加哥|Los\\s?Angeles|San\\s?Jose|Seattle|New\\s?York|Phoenix|Silicon",
   },
   {
-    label: "欧洲",
+    labelKey: "proxyGroupModal.regions.eu",
     regex:
       "(?i)🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇪🇺|欧|英|德|法|荷|UK|DE|FR|NL|Germany|London|Frankfurt|Europe|伦敦|法兰克福|阿姆斯特丹|巴黎",
   },
   {
-    label: "AI/住宅",
+    labelKey: "proxyGroupModal.regions.ai",
     regex:
       "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|SG|JP|AI|住宅|Clean",
   },
@@ -119,6 +124,7 @@ export function ProxyGroupModal({
   onSave,
   onClose,
 }: ProxyGroupModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
@@ -200,9 +206,37 @@ export function ProxyGroupModal({
     };
   }, []);
 
+  const validationMessages = useMemo<ProxyGroupValidationMessages>(
+    () => ({
+      regexTooLong: (max) => t("proxyGroupModal.validation.regexTooLong", { max }),
+      regexControlChars: t("proxyGroupModal.validation.regexControlChars"),
+      regexBackref: t("proxyGroupModal.validation.regexBackref"),
+      regexLookaround: t("proxyGroupModal.validation.regexLookaround"),
+      regexNestedQuantifier: t("proxyGroupModal.validation.regexNestedQuantifier"),
+      regexAdjacentQuantifier: t("proxyGroupModal.validation.regexAdjacentQuantifier"),
+      regexInvalid: t("proxyGroupModal.validation.regexInvalid"),
+      nameRequired: t("proxyGroupModal.validation.nameRequired"),
+      nameTooLong: t("proxyGroupModal.validation.nameTooLong"),
+      nameControlChars: t("proxyGroupModal.validation.nameControlChars"),
+      nameComma: t("proxyGroupModal.validation.nameComma"),
+      nameReserved: (name) => t("proxyGroupModal.validation.nameReserved", { name }),
+      nameDuplicate: (name) => t("proxyGroupModal.validation.nameDuplicate", { name }),
+      filterInvalid: (reason) => t("proxyGroupModal.validation.filterInvalid", { reason }),
+      excludeInvalid: (reason) => t("proxyGroupModal.validation.excludeInvalid", { reason }),
+      urlRequired: t("proxyGroupModal.validation.urlRequired"),
+      urlScheme: t("proxyGroupModal.validation.urlScheme"),
+      urlInvalid: t("proxyGroupModal.validation.urlInvalid"),
+      intervalRange: t("proxyGroupModal.validation.intervalRange"),
+      toleranceRange: t("proxyGroupModal.validation.toleranceRange"),
+      membersRequired: t("proxyGroupModal.validation.membersRequired"),
+      cycle: (cycle) => t("proxyGroupModal.validation.cycle", { cycle }),
+    }),
+    [t]
+  );
+
   const errors: ProxyGroupValidationErrors = useMemo(
-    () => validateProxyGroup(form, allGroups, editingIndex),
-    [form, allGroups, editingIndex]
+    () => validateProxyGroup(form, allGroups, editingIndex, validationMessages),
+    [form, allGroups, editingIndex, validationMessages]
   );
 
   const showError = (field: keyof ProxyGroupValidationErrors): string | undefined => {
@@ -358,7 +392,7 @@ export function ProxyGroupModal({
       else if (errors.filter) filterInputRef.current?.focus();
       else if (errors.excludeFilter) excludeInputRef.current?.focus();
 
-      const firstErr = Object.values(errors).find(Boolean) || "表单校验未通过";
+      const firstErr = Object.values(errors).find(Boolean) || t("proxyGroupModal.validationFailedFallback");
       setLiveAnnouncement(firstErr);
       return;
     }
@@ -404,17 +438,17 @@ export function ProxyGroupModal({
       <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
         <div>
           <h2 id={titleId} className="font-heading text-base font-semibold text-foreground">
-            {editingIndex === null ? "新建策略组 (Proxy Group)" : `编辑策略组 — ${initialGroup?.name}`}
+            {editingIndex === null
+              ? t("proxyGroupModal.createTitle")
+              : t("proxyGroupModal.editTitle", { name: initialGroup?.name ?? "" })}
           </h2>
-          <p className="text-xs text-muted-foreground">
-            多端共享策略组 · 配置策略类型、协议参数、显式勾选节点与动态筛选规则
-          </p>
+          <p className="text-xs text-muted-foreground">{t("proxyGroupModal.subtitle")}</p>
         </div>
         <Button
           variant="ghost"
           size="icon-xs"
           onClick={() => dialogRef.current?.close()}
-          aria-label="关闭弹窗"
+          aria-label={t("common.closeDialog")}
         >
           <X className="size-4" />
         </Button>
@@ -435,10 +469,10 @@ export function ProxyGroupModal({
                 htmlFor={`${baseId}-name`}
                 className="mb-1 block text-xs font-medium text-foreground"
               >
-                策略组名称 <span className="text-destructive">*</span>
+                {t("proxyGroupModal.nameLabel")} <span className="text-destructive">*</span>
               </label>
               <span id={`${baseId}-name-hint`} className="mb-1.5 block text-[11px] text-muted-foreground">
-                1–60 字符，不能包含英文逗号 (,)，不可与内置保留词或已有组重名
+                {t("proxyGroupModal.nameHint")}
               </span>
               <Input
                 ref={nameInputRef}
@@ -447,7 +481,7 @@ export function ProxyGroupModal({
                 required
                 maxLength={60}
                 autoFocus
-                placeholder="例如 AI-US、HK、Claude-Clean"
+                placeholder={t("proxyGroupModal.namePlaceholder")}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 onBlur={() => markTouched("name")}
@@ -463,7 +497,7 @@ export function ProxyGroupModal({
                   className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>错误：{nameErr}</span>
+                  <span>{t("proxyGroupModal.errorPrefix", { error: nameErr })}</span>
                 </p>
               )}
             </div>
@@ -476,7 +510,7 @@ export function ProxyGroupModal({
                   onChange={(e) => setForm({ ...form, hidden: e.target.checked })}
                 />
                 <span>
-                  <strong className="font-semibold">hidden</strong> — 在 Clash/Mihomo 面板隐藏此辅助组
+                  <strong className="font-semibold">hidden</strong> — {t("proxyGroupModal.hiddenDesc")}
                 </span>
               </label>
               {isHealthCheckType && (
@@ -487,7 +521,7 @@ export function ProxyGroupModal({
                     onChange={(e) => setForm({ ...form, lazy: e.target.checked })}
                   />
                   <span>
-                    <strong className="font-semibold">lazy</strong> — 懒惰测速（仅被流量命中时测速）
+                    <strong className="font-semibold">lazy</strong> — {t("proxyGroupModal.lazyDesc")}
                   </span>
                 </label>
               )}
@@ -496,7 +530,9 @@ export function ProxyGroupModal({
 
           {/* Strategy Type */}
           <div>
-            <span className="mb-1.5 block text-xs font-medium text-foreground">策略类型</span>
+            <span className="mb-1.5 block text-xs font-medium text-foreground">
+              {t("proxyGroupModal.strategyType")}
+            </span>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               {GROUP_TYPE_META.map((item) => {
                 const active = form.type === item.type;
@@ -512,9 +548,9 @@ export function ProxyGroupModal({
                         : "border-border bg-background text-muted-foreground hover:border-foreground/20 hover:text-foreground"
                     )}
                   >
-                    <div className="text-xs font-semibold text-foreground">{item.label}</div>
+                    <div className="text-xs font-semibold text-foreground">{t(item.labelKey)}</div>
                     <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                      {item.desc}
+                      {t(item.descKey)}
                     </div>
                   </button>
                 );
@@ -527,14 +563,14 @@ export function ProxyGroupModal({
         {isHealthCheckType && (
           <section className="space-y-3 rounded-xl border border-border bg-muted/32 p-4">
             <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
-              {form.type} 协议测速与调度参数
+              {t("proxyGroupModal.healthCheckTitle", { type: form.type })}
             </h3>
 
             <div className="grid gap-3 md:grid-cols-12">
               <div className="md:col-span-6">
                 <div className="mb-1 flex items-center justify-between">
                   <label htmlFor={`${baseId}-url`} className="text-xs font-medium text-foreground">
-                    测速 URL <span className="text-destructive">*</span>
+                    {t("proxyGroupModal.testUrlLabel")} <span className="text-destructive">*</span>
                   </label>
                   <div className="flex gap-1">
                     <Button
@@ -558,7 +594,7 @@ export function ProxyGroupModal({
                   </div>
                 </div>
                 <span id={`${baseId}-url-hint`} className="mb-1 block text-[11px] text-muted-foreground">
-                  需返回 HTTP 204 的连通性检测地址
+                  {t("proxyGroupModal.testUrlHint")}
                 </span>
                 <Input
                   ref={urlInputRef}
@@ -581,7 +617,7 @@ export function ProxyGroupModal({
                     className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                   >
                     <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>错误：{urlErr}</span>
+                    <span>{t("proxyGroupModal.errorPrefix", { error: urlErr })}</span>
                   </p>
                 )}
               </div>
@@ -591,13 +627,13 @@ export function ProxyGroupModal({
                   htmlFor={`${baseId}-interval`}
                   className="mb-1 block text-xs font-medium text-foreground"
                 >
-                  测速间隔 (秒) <span className="text-destructive">*</span>
+                  {t("proxyGroupModal.intervalLabel")} <span className="text-destructive">*</span>
                 </label>
                 <span
                   id={`${baseId}-interval-hint`}
                   className="mb-1 block text-[11px] text-muted-foreground"
                 >
-                  范围 30–86400
+                  {t("proxyGroupModal.intervalHint")}
                 </span>
                 <Input
                   ref={intervalInputRef}
@@ -625,7 +661,7 @@ export function ProxyGroupModal({
                     className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                   >
                     <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>错误：{intervalErr}</span>
+                    <span>{t("proxyGroupModal.errorPrefix", { error: intervalErr })}</span>
                   </p>
                 )}
               </div>
@@ -636,13 +672,13 @@ export function ProxyGroupModal({
                     htmlFor={`${baseId}-tolerance`}
                     className="mb-1 block text-xs font-medium text-foreground"
                   >
-                    切换容差 (ms)
+                    {t("proxyGroupModal.toleranceLabel")}
                   </label>
                   <span
                     id={`${baseId}-tolerance-hint`}
                     className="mb-1 block text-[11px] text-muted-foreground"
                   >
-                    范围 0–2000，防抖动
+                    {t("proxyGroupModal.toleranceHint")}
                   </span>
                   <Input
                     ref={toleranceInputRef}
@@ -669,7 +705,7 @@ export function ProxyGroupModal({
                       className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                     >
                       <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>错误：{toleranceErr}</span>
+                      <span>{t("proxyGroupModal.errorPrefix", { error: toleranceErr })}</span>
                     </p>
                   )}
                 </div>
@@ -681,10 +717,10 @@ export function ProxyGroupModal({
                     htmlFor={`${baseId}-strategy`}
                     className="mb-1 block text-xs font-medium text-foreground"
                   >
-                    负载均衡策略
+                    {t("proxyGroupModal.lbStrategyLabel")}
                   </label>
                   <span className="mb-1 block text-[11px] text-muted-foreground">
-                    AI 推荐 consistent-hashing
+                    {t("proxyGroupModal.lbStrategyHint")}
                   </span>
                   <Select
                     id={`${baseId}-strategy`}
@@ -706,8 +742,8 @@ export function ProxyGroupModal({
 
             {form.type === "load-balance" && (
               <p className="text-[11px] text-muted-foreground">
-                {STRATEGY_LABELS[form.strategy ?? "consistent-hashing"].title}：
-                {STRATEGY_LABELS[form.strategy ?? "consistent-hashing"].hint}
+                {t(STRATEGY_LABEL_KEYS[form.strategy ?? "consistent-hashing"].titleKey)}:{" "}
+                {t(STRATEGY_LABEL_KEYS[form.strategy ?? "consistent-hashing"].hintKey)}
               </p>
             )}
           </section>
@@ -718,21 +754,21 @@ export function ProxyGroupModal({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
-                显式成员选择（下级策略组 + 手动勾选节点）
+                {t("proxyGroupModal.explicitTitle")}
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                排在前面的项优先级更高（决定 select 默认项及 fallback 故障转移顺序）
+                {t("proxyGroupModal.explicitDesc")}
               </p>
             </div>
             <Badge variant={form.proxies.length > 0 ? "default" : "secondary"}>
-              已显式选择 {form.proxies.length} 项
+              {t("proxyGroupModal.explicitCount", { count: form.proxies.length })}
             </Badge>
           </div>
 
           {form.proxies.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-[11px] font-medium text-muted-foreground">
-                当前显式成员顺序（可上下调序或移除）：
+                {t("proxyGroupModal.explicitOrderLabel")}
               </span>
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border bg-background p-2">
                 {form.proxies.map((member, idx) => {
@@ -753,7 +789,7 @@ export function ProxyGroupModal({
                         type="button"
                         onClick={() => moveExplicitMember(idx, -1)}
                         disabled={idx === 0}
-                        aria-label={`上移 ${member}`}
+                        aria-label={t("proxyGroupModal.moveUpAria", { member })}
                         className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
                       >
                         <ArrowUp className="size-3" />
@@ -762,7 +798,7 @@ export function ProxyGroupModal({
                         type="button"
                         onClick={() => moveExplicitMember(idx, 1)}
                         disabled={idx === form.proxies.length - 1}
-                        aria-label={`下移 ${member}`}
+                        aria-label={t("proxyGroupModal.moveDownAria", { member })}
                         className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30"
                       >
                         <ArrowDown className="size-3" />
@@ -770,7 +806,7 @@ export function ProxyGroupModal({
                       <button
                         type="button"
                         onClick={() => toggleExplicitMember(member)}
-                        aria-label={`移除 ${member}`}
+                        aria-label={t("proxyGroupModal.removeAria", { member })}
                         className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-destructive-foreground"
                       >
                         <X className="size-3" />
@@ -785,7 +821,7 @@ export function ProxyGroupModal({
           {/* Downstream Proxy Groups & Built-in Policies */}
           <div className="space-y-1.5">
             <span className="text-[11px] font-medium text-muted-foreground">
-              快捷引用下级策略组 / 内置策略：
+              {t("proxyGroupModal.quickRefsLabel")}
             </span>
             <div className="flex flex-wrap gap-1.5">
               {[...otherGroupNames, ...builtInPolicies].map((item) => {
@@ -815,15 +851,15 @@ export function ProxyGroupModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
                 <CheckSquare className="size-3.5 text-muted-foreground" />
-                手动勾选具体节点（整合节点池共 {poolNodes.length} 个）
+                {t("proxyGroupModal.nodePickerTitle", { count: poolNodes.length })}
               </span>
               {filteredPickerNodes.length > 0 && (
                 <div className="flex gap-1.5">
                   <Button variant="outline" size="xs" onClick={selectAllFilteredNodes}>
-                    全选当前 ({filteredPickerNodes.length})
+                    {t("proxyGroupModal.selectAllFiltered", { count: filteredPickerNodes.length })}
                   </Button>
                   <Button variant="ghost" size="xs" onClick={deselectAllFilteredNodes}>
-                    取消当前
+                    {t("proxyGroupModal.deselectAllFiltered")}
                   </Button>
                 </div>
               )}
@@ -831,7 +867,7 @@ export function ProxyGroupModal({
 
             {poolNodes.length === 0 ? (
               <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
-                整合节点池暂无节点，可先到「节点与订阅」页拉取机场订阅，或直接在下方配置正则筛选规则。
+                {t("proxyGroupModal.noPoolNodes")}
               </p>
             ) : (
               <>
@@ -841,20 +877,20 @@ export function ProxyGroupModal({
                     <Input
                       type="search"
                       size="sm"
-                      placeholder="按节点名/服务器筛选..."
+                      placeholder={t("proxyGroupModal.searchNodesPlaceholder")}
                       value={nodeQuery}
                       onChange={(e) => setNodeQuery(e.target.value)}
                       className="pl-8"
                     />
                   </div>
                   <Select
-                    aria-label="按来源筛选节点"
+                    aria-label={t("proxyGroupModal.filterBySourceAria")}
                     size="sm"
                     value={nodeSourceFilter}
                     onChange={(e) => setNodeSourceFilter(e.target.value)}
                     className="w-auto"
                   >
-                    <option value="all">全部来源</option>
+                    <option value="all">{t("proxyGroupModal.allSources")}</option>
                     {proxySources.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -862,13 +898,13 @@ export function ProxyGroupModal({
                     ))}
                   </Select>
                   <Select
-                    aria-label="按协议筛选节点"
+                    aria-label={t("proxyGroupModal.filterByProtoAria")}
                     size="sm"
                     value={nodeProtoFilter}
                     onChange={(e) => setNodeProtoFilter(e.target.value)}
                     className="w-auto font-mono"
                   >
-                    <option value="all">全部协议</option>
+                    <option value="all">{t("proxyGroupModal.allProtocols")}</option>
                     {allProtocols.map((p) => (
                       <option key={p} value={p}>
                         {p.toUpperCase()}
@@ -880,7 +916,7 @@ export function ProxyGroupModal({
                 <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-lg border border-border bg-background p-2 sm:grid-cols-2">
                   {filteredPickerNodes.length === 0 ? (
                     <p className="col-span-2 py-4 text-center text-xs text-muted-foreground">
-                      无匹配节点
+                      {t("proxyGroupModal.noMatchingNodes")}
                     </p>
                   ) : (
                     filteredPickerNodes.map((n) => {
@@ -921,10 +957,10 @@ export function ProxyGroupModal({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
-                动态节点匹配规则（机场更新时自动同步新节点）
+                {t("proxyGroupModal.dynamicTitle")}
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                可与上方手动勾选叠加使用；系统自动去重合并
+                {t("proxyGroupModal.dynamicDesc")}
               </p>
             </div>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
@@ -936,14 +972,14 @@ export function ProxyGroupModal({
                   setForm({ ...form, includeAllProxies: e.target.checked });
                 }}
               />
-              <span>自动纳入全部匹配节点</span>
+              <span>{t("proxyGroupModal.includeAllProxies")}</span>
             </label>
           </div>
 
           {proxySources.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-[11px] text-muted-foreground">
-                限定节点来源（不勾选则匹配当前方案绑定的全部源）：
+                {t("proxyGroupModal.limitSourcesLabel")}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {proxySources.map((s) => {
@@ -976,17 +1012,17 @@ export function ProxyGroupModal({
                 htmlFor={`${baseId}-filter`}
                 className="mb-1 block text-xs font-medium text-foreground"
               >
-                包含正则 (filter)
+                {t("proxyGroupModal.filterLabel")}
               </label>
               <span id={`${baseId}-filter-hint`} className="mb-1 block text-[11px] text-muted-foreground">
-                支持 (?i) 忽略大小写，如 (?i)港|HK|Hong Kong
+                {t("proxyGroupModal.filterHint")}
               </span>
               <Input
                 ref={filterInputRef}
                 id={`${baseId}-filter`}
                 type="text"
                 size="sm"
-                placeholder="留空则不按名称限定"
+                placeholder={t("proxyGroupModal.filterPlaceholder")}
                 value={form.filter ?? ""}
                 onChange={(e) => setForm({ ...form, filter: e.target.value })}
                 onBlur={() => markTouched("filter")}
@@ -1002,13 +1038,13 @@ export function ProxyGroupModal({
                   className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>错误：{filterErr}</span>
+                  <span>{t("proxyGroupModal.errorPrefix", { error: filterErr })}</span>
                 </p>
               )}
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {REGION_FILTER_PRESETS.map((p) => (
                   <button
-                    key={p.label}
+                    key={p.labelKey}
                     type="button"
                     onClick={() => {
                       setTouched((prev) => ({ ...prev, filter: true, members: true }));
@@ -1016,7 +1052,7 @@ export function ProxyGroupModal({
                     }}
                     className="cursor-pointer rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
-                    {p.label}
+                    {t(p.labelKey)}
                   </button>
                 ))}
               </div>
@@ -1028,7 +1064,7 @@ export function ProxyGroupModal({
                   htmlFor={`${baseId}-exclude`}
                   className="text-xs font-medium text-foreground"
                 >
-                  排除正则 (exclude-filter)
+                  {t("proxyGroupModal.excludeLabel")}
                 </label>
                 <Button
                   variant="outline"
@@ -1039,18 +1075,18 @@ export function ProxyGroupModal({
                   }}
                 >
                   <Sparkles className="size-3" />
-                  排除公告/流量
+                  {t("proxyGroupModal.excludeJunkBtn")}
                 </Button>
               </div>
               <span id={`${baseId}-exclude-hint`} className="mb-1 block text-[11px] text-muted-foreground">
-                匹配此正则的节点将从动态结果中排除
+                {t("proxyGroupModal.excludeHint")}
               </span>
               <Input
                 ref={excludeInputRef}
                 id={`${baseId}-exclude`}
                 type="text"
                 size="sm"
-                placeholder="例如 (?i)过期|剩余|官网|倍率"
+                placeholder={t("proxyGroupModal.excludePlaceholder")}
                 value={form.excludeFilter ?? ""}
                 onChange={(e) => setForm({ ...form, excludeFilter: e.target.value })}
                 onBlur={() => markTouched("excludeFilter")}
@@ -1068,7 +1104,7 @@ export function ProxyGroupModal({
                   className="mt-1 flex items-center gap-1 text-xs text-destructive-foreground"
                 >
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>错误：{excludeErr}</span>
+                  <span>{t("proxyGroupModal.errorPrefix", { error: excludeErr })}</span>
                 </p>
               )}
             </div>
@@ -1080,11 +1116,14 @@ export function ProxyGroupModal({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
               <Layers className="size-3.5 text-success" />
-              最终生效成员预览（显式 {form.proxies.length} + 动态匹配 {dynamicMatchedNodes.length}{" "}
-              → 去重后 {effectiveMembers.length} 项）
+              {t("proxyGroupModal.previewTitle", {
+                explicit: form.proxies.length,
+                dynamic: dynamicMatchedNodes.length,
+                total: effectiveMembers.length,
+              })}
             </span>
             {effectiveMembers.length === 0 && !membersErr && (
-              <Badge variant="warning">当前节点池暂无命中（拉取订阅后自动生效）</Badge>
+              <Badge variant="warning">{t("proxyGroupModal.previewEmptyBadge")}</Badge>
             )}
           </div>
 
@@ -1097,7 +1136,7 @@ export function ProxyGroupModal({
               ))}
               {effectiveMembers.length > 40 && (
                 <span className="px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                  ...共 {effectiveMembers.length} 项
+                  {t("proxyGroupModal.previewMore", { count: effectiveMembers.length })}
                 </span>
               )}
             </div>
@@ -1108,13 +1147,17 @@ export function ProxyGroupModal({
               {cycleErr && (
                 <Alert variant="error">
                   <AlertCircle />
-                  <AlertDescription>错误：{cycleErr}</AlertDescription>
+                  <AlertDescription>
+                    {t("proxyGroupModal.errorPrefix", { error: cycleErr })}
+                  </AlertDescription>
                 </Alert>
               )}
               {membersErr && (
                 <Alert variant="error">
                   <AlertCircle />
-                  <AlertDescription>错误：{membersErr}</AlertDescription>
+                  <AlertDescription>
+                    {t("proxyGroupModal.errorPrefix", { error: membersErr })}
+                  </AlertDescription>
                 </Alert>
               )}
             </div>
@@ -1125,14 +1168,14 @@ export function ProxyGroupModal({
       {/* Footer */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 px-5 py-3.5">
         <span className="text-[11px] text-muted-foreground">
-          确认后请记得点击页面右上角「保存配置」写入数据库
+          {t("proxyGroupModal.footerHint")}
         </span>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => dialogRef.current?.close()}>
-            取消
+            {t("common.cancel")}
           </Button>
           <Button type="submit" size="sm" form={`${baseId}-form`}>
-            {editingIndex === null ? "添加策略组" : "应用修改"}
+            {editingIndex === null ? t("proxyGroupModal.addBtn") : t("proxyGroupModal.applyBtn")}
           </Button>
         </div>
       </div>

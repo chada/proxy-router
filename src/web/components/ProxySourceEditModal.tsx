@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, KeyRound, Eye, Save, X } from "lucide-react";
 import type { ClashProxyNode } from "@shared/types";
+import { useI18n } from "@web/i18n";
 import { api, type ProxySourceListItem } from "@web/lib/api";
 import { Alert, AlertDescription, AlertTitle } from "@web/components/ui/alert";
 import { Badge } from "@web/components/ui/badge";
@@ -22,6 +23,7 @@ export function ProxySourceEditModal({
   onClose,
   notify,
 }: ProxySourceEditModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const baseId = useId();
@@ -76,7 +78,7 @@ export function ProxySourceEditModal({
       setPayload(res.payload);
       setPayloadLoaded(true);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "解密加载内容失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.editModal.decryptError"));
     } finally {
       setLoadingPayload(false);
     }
@@ -92,9 +94,9 @@ export function ProxySourceEditModal({
         excludePattern: excludePattern.trim() || undefined,
       });
       setPreviewNodes(res.nodes);
-      notify("success", `成功解析 ${res.count} 个节点`);
+      notify("success", t("proxies.parseSuccess", { count: res.count }));
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "解析失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.parseFailed"));
     }
   }
 
@@ -120,21 +122,28 @@ export function ProxySourceEditModal({
 
       const res = await api.proxies.update(source.id, patch);
       if (res.syncResult?.status === "ok") {
-        notify("success", `已保存并重新同步 ${res.syncResult.nodeCount} 个节点`);
+        notify("success", t("proxies.editModal.savedSynced", { count: res.syncResult.nodeCount }));
       } else if (res.syncResult?.status === "fallback") {
         notify(
           "error",
-          `配置已保存，但重新拉取失败（使用缓存兜底）：${res.syncResult.error || "未知错误"}`
+          t("proxies.editModal.savedFallback", {
+            error: res.syncResult.error || t("common.unknownError"),
+          })
         );
       } else if (res.syncResult?.status === "error") {
-        notify("error", `配置已保存，但重新拉取失败：${res.syncResult.error || "未知错误"}`);
+        notify(
+          "error",
+          t("proxies.editModal.savedSyncError", {
+            error: res.syncResult.error || t("common.unknownError"),
+          })
+        );
       } else {
-        notify("success", "节点源配置已更新");
+        notify("success", t("proxies.editModal.updated"));
       }
       onSaved();
       dialogRef.current?.close();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "更新失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.editModal.updateFailed"));
     } finally {
       setSaving(false);
     }
@@ -150,10 +159,13 @@ export function ProxySourceEditModal({
       <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
         <div>
           <h1 id={titleId} className="font-heading text-base font-semibold text-foreground">
-            编辑节点源 — {source?.name}
+            {t("proxies.editModal.title", { name: source?.name ?? "" })}
           </h1>
           <p className="text-xs text-muted-foreground">
-            {source?.kind === "subscription" ? "机场订阅 URL" : "自建静态节点"} · 修改内容或筛选参数将自动重算节点缓存
+            {source?.kind === "subscription"
+              ? t("proxies.editModal.subtitleSub")
+              : t("proxies.editModal.subtitleStatic")}{" "}
+            · {t("proxies.editModal.subtitleSuffix")}
           </p>
         </div>
         <Button
@@ -161,7 +173,7 @@ export function ProxySourceEditModal({
           variant="ghost"
           size="icon-xs"
           onClick={() => dialogRef.current?.close()}
-          aria-label="关闭弹窗"
+          aria-label={t("common.closeDialog")}
         >
           <X className="size-4" />
         </Button>
@@ -175,7 +187,7 @@ export function ProxySourceEditModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor={`${baseId}-name`} className="block text-xs font-medium text-foreground">
-              名称
+              {t("proxies.editModal.nameLabel")}
             </label>
             <Input
               id={`${baseId}-name`}
@@ -188,11 +200,11 @@ export function ProxySourceEditModal({
 
           <div className="space-y-1">
             <label htmlFor={`${baseId}-prefix`} className="block text-xs font-medium text-foreground">
-              节点名前缀（可选）
+              {t("proxies.editModal.prefixLabel")}
             </label>
             <Input
               id={`${baseId}-prefix`}
-              placeholder="如 [A] 或 [自建] "
+              placeholder={t("proxies.editModal.prefixPlaceholder")}
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
             />
@@ -200,11 +212,11 @@ export function ProxySourceEditModal({
 
           <div className="space-y-1">
             <label htmlFor={`${baseId}-exclude`} className="block text-xs font-medium text-foreground">
-              过滤无效节点正则（可选）
+              {t("proxies.editModal.excludeLabel")}
             </label>
             <Input
               id={`${baseId}-exclude`}
-              placeholder="如 (?i)过期|剩余|官网"
+              placeholder={t("proxies.editModal.excludePlaceholder")}
               value={excludePattern}
               onChange={(e) => setExcludePattern(e.target.value)}
               className="font-mono text-xs"
@@ -217,7 +229,7 @@ export function ProxySourceEditModal({
                 htmlFor={`${baseId}-interval`}
                 className="block text-xs font-medium text-foreground"
               >
-                Provider 更新周期（秒）
+                {t("proxies.editModal.intervalLabel")}
               </label>
               <Input
                 id={`${baseId}-interval`}
@@ -234,11 +246,11 @@ export function ProxySourceEditModal({
                 htmlFor={`${baseId}-dialer`}
                 className="block text-xs font-medium text-foreground"
               >
-                前置中转 dialer-proxy（可选）
+                {t("proxies.editModal.dialerLabel")}
               </label>
               <Input
                 id={`${baseId}-dialer`}
-                placeholder="如 HK 或 Auto"
+                placeholder={t("proxies.editModal.dialerPlaceholder")}
                 value={dialerProxy}
                 onChange={(e) => setDialerProxy(e.target.value)}
               />
@@ -249,7 +261,7 @@ export function ProxySourceEditModal({
         {source?.kind === "subscription" && (
           <div className="space-y-1">
             <label htmlFor={`${baseId}-hc`} className="block text-xs font-medium text-foreground">
-              健康检查 URL
+              {t("proxies.editModal.healthCheckLabel")}
             </label>
             <Input
               id={`${baseId}-hc`}
@@ -267,7 +279,9 @@ export function ProxySourceEditModal({
               htmlFor={`${baseId}-payload`}
               className="text-xs font-medium text-foreground"
             >
-              {source?.kind === "subscription" ? "替换订阅 URL（可选）" : "替换静态节点内容（可选）"}
+              {source?.kind === "subscription"
+                ? t("proxies.editModal.replaceUrlLabel")
+                : t("proxies.editModal.replaceStaticLabel")}
             </label>
             <div className="flex items-center gap-1.5">
               <Button
@@ -278,11 +292,13 @@ export function ProxySourceEditModal({
                 onClick={handleLoadPayload}
               >
                 <Eye />
-                {payloadLoaded ? "重新载入明文" : "载入当前内容"}
+                {payloadLoaded
+                  ? t("proxies.editModal.reloadPlaintext")
+                  : t("proxies.editModal.loadCurrent")}
               </Button>
               {source?.kind === "static" && payload.trim().length > 0 && (
                 <Button type="button" size="xs" variant="outline" onClick={handleTestParse}>
-                  测试解析
+                  {t("proxies.editModal.testParse")}
                 </Button>
               )}
             </div>
@@ -290,21 +306,23 @@ export function ProxySourceEditModal({
           <Textarea
             id={`${baseId}-payload`}
             rows={source?.kind === "subscription" ? 2 : 5}
-            placeholder="留空则保留当前已 AES-GCM 加密保存的内容；输入或修改后将重新加密存储"
+            placeholder={t("proxies.editModal.payloadPlaceholder")}
             value={payload}
             onChange={(e) => setPayload(e.target.value)}
             className="font-mono text-xs"
           />
           <p className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
             <KeyRound className="size-3" />
-            默认不回显密钥/订阅链接，仅在点击「载入当前内容」时临时解密展示
+            {t("proxies.editModal.payloadHint")}
           </p>
         </div>
 
         {previewNodes && (
           <Alert variant="success">
             <CheckCircle2 />
-            <AlertTitle className="text-xs">解析预览（共 {previewNodes.length} 个节点）</AlertTitle>
+            <AlertTitle className="text-xs">
+              {t("proxies.previewTitle", { count: previewNodes.length })}
+            </AlertTitle>
             <AlertDescription className="mt-2 flex flex-wrap gap-1.5">
               {previewNodes.map((n, idx) => (
                 <Badge key={idx} variant="success" size="sm">
@@ -318,11 +336,11 @@ export function ProxySourceEditModal({
 
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-muted/30 px-5 py-3.5">
         <Button type="button" variant="outline" size="sm" onClick={() => dialogRef.current?.close()}>
-          取消
+          {t("common.cancel")}
         </Button>
         <Button type="submit" size="sm" form={`${baseId}-form`} loading={saving}>
           <Save />
-          保存修改
+          {t("proxies.editModal.saveChanges")}
         </Button>
       </div>
     </dialog>

@@ -67,10 +67,10 @@ proxyRoutes.get("/", async (c) => {
             server: n.server,
             port: n.port,
           }));
-          summary = `${nodes.length} 个静态节点`;
+          summary = `${nodes.length} static nodes`;
         }
       } catch {
-        summary = "(无法解密，请检查 ENCRYPTION_KEY)";
+        summary = "(Decryption failed — check ENCRYPTION_KEY)";
       }
 
       return {
@@ -138,7 +138,7 @@ proxyRoutes.post("/parse-preview", async (c) => {
     .safeParse(body);
 
   if (!parsed.success) {
-    return c.json({ error: "参数无效" }, 400);
+    return c.json({ error: "Invalid parameters" }, 400);
   }
 
   const nodes = parseStaticProxies(parsed.data.payload, {
@@ -168,7 +168,7 @@ proxyRoutes.post("/", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = ProxySourceCreateSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Validation failed" }, 400);
   }
 
   const ownOrigin = new URL(c.req.url).origin;
@@ -176,7 +176,7 @@ proxyRoutes.post("/", async (c) => {
     try {
       validateOutboundUrl(parsed.data.payload.trim(), ownOrigin);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : "订阅 URL 无效" }, 400);
+      return c.json({ error: err instanceof Error ? err.message : "Invalid subscription URL" }, 400);
     }
   } else {
     const testNodes = parseStaticProxies(parsed.data.payload, {
@@ -184,7 +184,7 @@ proxyRoutes.post("/", async (c) => {
     });
     if (testNodes.length === 0) {
       return c.json(
-        { error: "未能解析出任何有效节点，支持 vless/vmess/trojan/ss/hysteria2/tuic 链接或 Clash YAML" },
+        { error: "No valid nodes could be parsed. Supports vless/vmess/trojan/ss/hysteria2/tuic URIs or Clash YAML." },
         400
       );
     }
@@ -235,7 +235,7 @@ proxyRoutes.post("/:id/sync", async (c) => {
     const result = await syncProxySource(c.env, id, ownOrigin);
     return c.json({ result });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "同步失败";
+    const msg = err instanceof Error ? err.message : "Sync failed";
     return c.json({ error: msg }, 500);
   }
 });
@@ -254,7 +254,7 @@ proxyRoutes.get("/:id/payload", async (c) => {
     const plain = await decryptProxyPayload(existing.encryptedPayload, existing.id, getEncryptionKey(c.env));
     return c.json({ payload: plain }, 200, { "Cache-Control": "no-store" });
   } catch {
-    return c.json({ error: "无法解密节点源内容，请检查 ENCRYPTION_KEY" }, 500);
+    return c.json({ error: "Failed to decrypt proxy source payload — check ENCRYPTION_KEY" }, 500);
   }
 });
 
@@ -263,7 +263,7 @@ proxyRoutes.patch("/:id", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = ProxySourcePatchSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数无效" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid parameters" }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -281,14 +281,14 @@ proxyRoutes.patch("/:id", async (c) => {
       try {
         validateOutboundUrl(trimmedPayload, ownOrigin);
       } catch (err) {
-        return c.json({ error: err instanceof Error ? err.message : "订阅 URL 无效" }, 400);
+        return c.json({ error: err instanceof Error ? err.message : "Invalid subscription URL" }, 400);
       }
     } else {
       const testNodes = parseStaticProxies(trimmedPayload, {
         excludePattern: parsed.data.excludePattern ?? existing.excludePattern,
       });
       if (testNodes.length === 0) {
-        return c.json({ error: "未能解析出任何有效静态节点" }, 400);
+        return c.json({ error: "No valid static nodes could be parsed" }, 400);
       }
     }
     encryptedPayload = await encryptSecret(trimmedPayload, encKey, proxySourceAad(id));

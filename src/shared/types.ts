@@ -56,7 +56,7 @@ const singleLineString = (maxLen: number) =>
   z
     .string()
     .max(maxLen)
-    .refine((v) => !/[\r\n\0]/.test(v), "不能包含换行符或控制字符");
+    .refine((v) => !/[\r\n\0]/.test(v), "Cannot contain newlines or control characters");
 
 const httpUrlSchema = z
   .string()
@@ -68,7 +68,7 @@ const httpUrlSchema = z
     } catch {
       return false;
     }
-  }, "必须是合法的 http:// 或 https:// URL");
+  }, "Must be a valid http:// or https:// URL");
 
 export interface RuleEntry {
   type: RuleType;
@@ -99,7 +99,7 @@ export const RuleSetCreateSchema = z.object({
     .string()
     .min(2)
     .max(64)
-    .regex(SAFE_SLUG_REGEX, "Slug 仅允许小写字母、数字、连字符和下划线"),
+    .regex(SAFE_SLUG_REGEX, "Slug may only contain lowercase letters, numbers, hyphens, and underscores"),
   name: singleLineString(80).pipe(z.string().min(1)),
   category: singleLineString(40).pipe(z.string().min(1)).default("custom"),
   description: singleLineString(300).default(""),
@@ -131,8 +131,8 @@ export type LoadBalanceStrategy = (typeof LOAD_BALANCE_STRATEGIES)[number];
 
 export const ProxyGroupConfigSchema = z.object({
   name: singleLineString(60)
-    .pipe(z.string().trim().min(1, "策略组名称不能为空"))
-    .refine((v) => !v.includes(","), "策略组名称不能包含英文逗号 (,)"),
+    .pipe(z.string().trim().min(1, "Proxy group name cannot be empty"))
+    .refine((v) => !v.includes(","), "Proxy group name cannot contain commas (,)"),
   type: z.enum(PROXY_GROUP_TYPES).default("select"),
   proxies: z.array(singleLineString(200)).max(500).default([]),
   useProviders: z.array(singleLineString(80)).max(50).default([]),
@@ -153,13 +153,13 @@ export type ProxyGroupConfig = z.infer<typeof ProxyGroupConfigSchema>;
 export const RoutingRuleItemSchema = z.object({
   id: singleLineString(64).pipe(z.string().min(1)),
   kind: z.enum(["ruleset", "inline", "geoip", "geosite"]),
-  ruleSetSlug: z.string().regex(SAFE_SLUG_REGEX, "规则集 slug 格式无效").optional(),
+  ruleSetSlug: z.string().regex(SAFE_SLUG_REGEX, "Invalid rule set slug format").optional(),
   ruleType: z.enum(RULE_TYPES).optional(),
   value: singleLineString(256).optional(),
   noResolve: z.boolean().optional().default(false),
   policy: singleLineString(60)
     .pipe(z.string().min(1))
-    .refine((v) => !v.includes(","), "策略名称不能包含逗号"),
+    .refine((v) => !v.includes(","), "Policy name cannot contain commas"),
   comment: singleLineString(200).optional().default(""),
   enabled: z.boolean().default(true),
 });
@@ -299,7 +299,7 @@ export const ProfileCreateSchema = z.object({
   targetClient: z.enum(PROFILE_TARGET_MODES).default("universal"),
   finalPolicy: singleLineString(60)
     .pipe(z.string().min(1))
-    .refine((v) => !v.includes(","), "兜底策略不能包含逗号")
+    .refine((v) => !v.includes(","), "Fallback policy cannot contain commas")
     .default("PROXY"),
   proxySourceIds: z.array(singleLineString(64)).max(50).default([]),
   proxyGroups: z.array(ProxyGroupConfigSchema).max(100).default([]),

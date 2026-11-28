@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
+import { useI18n } from "@web/i18n";
 
 export interface ToastMessage {
   id: number;
@@ -23,6 +24,7 @@ export function ToastContainer({
   onPause,
   onResume,
 }: ToastContainerProps) {
+  const { t: tr } = useI18n();
   const regionRef = useRef<HTMLDivElement>(null);
   const closeBtnRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
@@ -60,7 +62,7 @@ export function ToastContainer({
 
   return (
     <>
-      <p className="sr-only">系统通知</p>
+      <p className="sr-only">{tr("toast.regionTitle")}</p>
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>
@@ -68,7 +70,7 @@ export function ToastContainer({
       <div
         ref={regionRef}
         role="region"
-        aria-label="通知提示"
+        aria-label={tr("toast.regionAria")}
         {...({ popover: "manual" } as Record<string, string>)}
         className="pr-toast-region pointer-events-none flex w-full max-w-[calc(100vw-2rem)] flex-col gap-2 sm:max-w-sm"
       >
@@ -103,7 +105,7 @@ export function ToastContainer({
               }}
               type="button"
               onClick={() => handleDismissClick(t.id, idx)}
-              aria-label="关闭通知"
+              aria-label={tr("toast.closeAria")}
               className="-mr-1 shrink-0 cursor-pointer rounded-md p-0.5 text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="size-3.5" aria-hidden="true" />

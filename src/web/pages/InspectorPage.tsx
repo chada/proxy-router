@@ -14,6 +14,7 @@ import {
   SearchCheck,
 } from "lucide-react";
 import type { RuleMatchResult, TargetClient } from "@shared/types";
+import { useI18n } from "@web/i18n";
 import { api, type ProfileItem } from "@web/lib/api";
 import {
   findMatchingLineIndices,
@@ -63,6 +64,7 @@ export function InspectorPage({
   notify,
   onOpenRuleSet,
 }: InspectorPageProps) {
+  const { t } = useI18n();
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialProfileId ?? "");
   const [formatOverride, setFormatOverride] = useState<PreviewFormatOption>(
@@ -107,8 +109,8 @@ export function InspectorPage({
           return res.items[0]?.id ?? "";
         });
       })
-      .catch((err) => notify("error", err instanceof Error ? err.message : "加载方案失败"));
-  }, [initialProfileId, notify]);
+      .catch((err) => notify("error", err instanceof Error ? err.message : t("inspector.loadProfilesFailed")));
+  }, [initialProfileId, notify, t]);
 
   const loadPreview = useCallback(async () => {
     if (!selectedId) return;
@@ -118,11 +120,11 @@ export function InspectorPage({
       setPreviewText(res.content);
       setPreviewFilename(res.filename);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "生成预览失败");
+      notify("error", err instanceof Error ? err.message : t("inspector.loadPreviewFailed"));
     } finally {
       setLoadingPreview(false);
     }
-  }, [selectedId, formatOverride, notify]);
+  }, [selectedId, formatOverride, notify, t]);
 
   useEffect(() => {
     void loadPreview();
@@ -180,7 +182,7 @@ export function InspectorPage({
       setMatchResult(res.result);
       setUnsyncedRuleSets(res.unsyncedRuleSets ?? []);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "命中测试失败");
+      notify("error", err instanceof Error ? err.message : t("inspector.matchFailed"));
     } finally {
       setTesting(false);
     }
@@ -194,7 +196,7 @@ export function InspectorPage({
   async function handleCopy() {
     await navigator.clipboard.writeText(previewText);
     setCopied(true);
-    notify("success", "已复制配置全文");
+    notify("success", t("inspector.copiedAll"));
     setTimeout(() => setCopied(false), 1800);
   }
 
@@ -213,15 +215,37 @@ export function InspectorPage({
   const usePlainPre =
     loadingPreview || !previewText || (previewLines.length > MAX_INTERACTIVE_LINES && !onlyMatches);
 
+  function formatMatchReason(res: RuleMatchResult): string {
+    if (res.matched && res.ruleSetSlug && res.ruleType && res.ruleValue) {
+      return t("inspector.reasonRuleset", {
+        slug: res.ruleSetSlug,
+        type: res.ruleType,
+        value: res.ruleValue,
+      });
+    }
+    if (res.matched && res.ruleType && res.ruleValue) {
+      return t("inspector.reasonInline", {
+        index: res.ruleIndex + 1,
+        type: res.ruleType,
+        value: res.ruleValue,
+      });
+    }
+    if (res.ruleIndex === -1) {
+      return t("inspector.reasonInvalid");
+    }
+    if (!res.matched) {
+      return t("inspector.reasonFallback", { policy: res.policy });
+    }
+    return res.reason;
+  }
+
   return (
     <div className="space-y-6">
       <div className="space-y-0.5">
         <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-          在线预览与调试
+          {t("inspector.title")}
         </h1>
-        <p className="text-sm text-muted-foreground">
-          实时查看编译后的多端配置文件（YAML / INI / sing-box JSON），并模拟域名/IP 命中路径
-        </p>
+        <p className="text-sm text-muted-foreground">{t("inspector.subtitle")}</p>
       </div>
 
       {/* Rule Hit Debugger */}
@@ -229,17 +253,15 @@ export function InspectorPage({
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <SearchCheck className="size-4 text-muted-foreground" />
-            <CardTitle className="text-sm">规则命中测试器 (Rule Debugger)</CardTitle>
+            <CardTitle className="text-sm">{t("inspector.debuggerTitle")}</CardTitle>
           </div>
-          <CardDescription>
-            选择配置方案并输入域名、URL 或 IP，模拟自上而下的实际分流决策路径
-          </CardDescription>
+          <CardDescription>{t("inspector.debuggerDesc")}</CardDescription>
         </CardHeader>
 
         <CardPanel className="space-y-3">
           <form onSubmit={handleMatchSubmit} className="flex flex-wrap gap-2">
             <Select
-              aria-label="选择配置方案"
+              aria-label={t("inspector.selectProfileAria")}
               value={selectedId}
               onChange={(e) => setSelectedId(e.target.value)}
               className="w-full sm:w-auto sm:min-w-52"
@@ -253,7 +275,7 @@ export function InspectorPage({
 
             <Input
               type="text"
-              placeholder="输入域名、完整 URL 或 IP（如 api.anthropic.com）"
+              placeholder={t("inspector.queryPlaceholder")}
               value={testQuery}
               onChange={(e) => setTestQuery(e.target.value)}
               className="w-full font-mono text-xs sm:min-w-[240px] sm:flex-1"
@@ -261,12 +283,12 @@ export function InspectorPage({
 
             <Button type="submit" disabled={testing || !selectedId} loading={testing}>
               <Play />
-              模拟匹配
+              {t("inspector.runTest")}
             </Button>
           </form>
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">快捷示例：</span>
+            <span className="text-muted-foreground">{t("inspector.sampleQueries")}</span>
             {SAMPLE_QUERIES.map((q) => (
               <button
                 key={q}
@@ -289,7 +311,7 @@ export function InspectorPage({
                 <span className="font-mono font-semibold">{matchResult.query}</span>
                 <span className="text-muted-foreground">→</span>
                 <Badge variant={matchResult.matched ? "success" : "warning"}>
-                  出口策略：{matchResult.policy}
+                  {t("inspector.policyBadge", { policy: matchResult.policy })}
                 </Badge>
                 {matchResult.ruleSetSlug && (
                   <>
@@ -299,23 +321,25 @@ export function InspectorPage({
                         variant="outline"
                         onClick={() => onOpenRuleSet(matchResult.ruleSetSlug!, "patches")}
                       >
-                        <span className="font-mono">规则集：{matchResult.ruleSetSlug}</span>
+                        <span className="font-mono">
+                          {t("inspector.ruleSetBadge", { slug: matchResult.ruleSetSlug })}
+                        </span>
                         <ArrowUpRight className="size-3" />
-                        去精修 Patch
+                        {t("inspector.tunePatchBtn")}
                       </Button>
                     ) : (
                       <Badge variant="outline" className="font-mono">
-                        规则集：{matchResult.ruleSetSlug}
+                        {t("inspector.ruleSetBadge", { slug: matchResult.ruleSetSlug })}
                       </Badge>
                     )}
                   </>
                 )}
               </AlertTitle>
               <AlertDescription className="mt-1 space-y-1.5">
-                <p>{matchResult.reason}</p>
+                <p>{formatMatchReason(matchResult)}</p>
                 {unsyncedRuleSets.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-warning-foreground">
-                    <span>提示：以下引用的规则集尚未同步 KV 缓存，未参与本次匹配：</span>
+                    <span>{t("inspector.unsyncedWarning")}</span>
                     {unsyncedRuleSets.map((slug) =>
                       onOpenRuleSet ? (
                         <button
@@ -345,7 +369,7 @@ export function InspectorPage({
         <FrameHeader className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <FrameTitle>实时配置输出预览</FrameTitle>
+              <FrameTitle>{t("inspector.previewTitle")}</FrameTitle>
               <Badge variant="secondary" className="font-mono">
                 {previewFilename}
               </Badge>
@@ -359,7 +383,9 @@ export function InspectorPage({
                     )
                   }
                 >
-                  {formatOverride === "shadowrocket-nodes" ? "返回 .conf 配置" : "查看整合节点 (URI)"}
+                  {formatOverride === "shadowrocket-nodes"
+                    ? t("inspector.backToConf")
+                    : t("inspector.viewSrNodes")}
                 </Button>
               )}
               {(formatOverride === "surge" || formatOverride === "surge-nodes") && (
@@ -370,7 +396,9 @@ export function InspectorPage({
                     setFormatOverride(formatOverride === "surge-nodes" ? "surge" : "surge-nodes")
                   }
                 >
-                  {formatOverride === "surge-nodes" ? "返回 .conf 配置" : "查看节点列表 (.list)"}
+                  {formatOverride === "surge-nodes"
+                    ? t("inspector.backToConf")
+                    : t("inspector.viewListNodes")}
                 </Button>
               )}
               {(formatOverride === "quantumultx" || formatOverride === "qx-nodes") && (
@@ -383,7 +411,9 @@ export function InspectorPage({
                     )
                   }
                 >
-                  {formatOverride === "qx-nodes" ? "返回 .conf 配置" : "查看节点列表 (.txt)"}
+                  {formatOverride === "qx-nodes"
+                    ? t("inspector.backToConf")
+                    : t("inspector.viewTxtNodes")}
                 </Button>
               )}
             </div>
@@ -391,15 +421,15 @@ export function InspectorPage({
             <div className="flex shrink-0 items-center gap-1.5">
               <Button size="sm" variant="outline" onClick={loadPreview} disabled={loadingPreview}>
                 <RefreshCw className={loadingPreview ? "animate-spin" : ""} />
-                刷新
+                {t("inspector.refresh")}
               </Button>
               <Button size="sm" variant="outline" onClick={handleCopy} disabled={!previewText}>
                 {copied ? <Check className="text-success" /> : <Copy />}
-                复制
+                {t("common.copy")}
               </Button>
               <Button size="sm" onClick={handleDownload} disabled={!previewText}>
                 <Download />
-                下载文件
+                {t("inspector.download")}
               </Button>
             </div>
           </div>
@@ -414,7 +444,7 @@ export function InspectorPage({
                     ? "quantumultx"
                     : formatOverride
             }
-            ariaLabel="预览客户端切换"
+            ariaLabel={t("inspector.switchClientAria")}
             onChange={(nextClient) => setFormatOverride(nextClient)}
           />
         </FrameHeader>
@@ -425,7 +455,9 @@ export function InspectorPage({
             <div className="flex flex-wrap items-center gap-1">
               {sections.length > 0 && (
                 <>
-                  <span className="mr-1 text-[11px] text-muted-foreground">段落跳转：</span>
+                  <span className="mr-1 text-[11px] text-muted-foreground">
+                    {t("inspector.sectionJump")}
+                  </span>
                   {sections.map((sec) => (
                     <button
                       key={`${sec.label}-${sec.lineIndex}`}
@@ -449,7 +481,7 @@ export function InspectorPage({
                 <Input
                   type="search"
                   size="sm"
-                  placeholder="配置内搜索..."
+                  placeholder={t("inspector.searchPlaceholder")}
                   value={previewQuery}
                   onChange={(e) => setPreviewQuery(e.target.value)}
                   className="pl-8 font-mono"
@@ -461,14 +493,14 @@ export function InspectorPage({
                   <span className="min-w-14 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
                     {matchingIndices.length > 0
                       ? `${activeMatchPos + 1} / ${matchingIndices.length}`
-                      : "0 匹配"}
+                      : t("inspector.zeroMatches")}
                   </span>
                   <Button
                     size="icon-xs"
                     variant="outline"
                     disabled={matchingIndices.length === 0}
                     onClick={() => stepMatch(-1)}
-                    aria-label="上一个匹配"
+                    aria-label={t("inspector.prevMatchAria")}
                   >
                     <ChevronUp />
                   </Button>
@@ -477,7 +509,7 @@ export function InspectorPage({
                     variant="outline"
                     disabled={matchingIndices.length === 0}
                     onClick={() => stepMatch(1)}
-                    aria-label="下一个匹配"
+                    aria-label={t("inspector.nextMatchAria")}
                   >
                     <ChevronDown />
                   </Button>
@@ -486,7 +518,7 @@ export function InspectorPage({
                     variant={onlyMatches ? "default" : "outline"}
                     onClick={() => setOnlyMatches((v) => !v)}
                   >
-                    仅看匹配行
+                    {t("inspector.onlyMatches")}
                   </Button>
                 </>
               )}
@@ -501,12 +533,14 @@ export function InspectorPage({
           >
             {usePlainPre ? (
               <pre className="p-4">
-                {loadingPreview ? "# 正在编译配置..." : previewText || "# 请先创建或选择一个配置方案"}
+                {loadingPreview
+                  ? t("inspector.compiling")
+                  : previewText || t("inspector.selectProfileHint")}
               </pre>
             ) : onlyMatches && hasQuery ? (
               matchingIndices.length === 0 ? (
                 <div className="p-6 text-center text-muted-foreground">
-                  未在配置中找到包含「{previewQuery}」的行
+                  {t("inspector.noMatchingLines", { query: previewQuery })}
                 </div>
               ) : (
                 <div className="py-2">

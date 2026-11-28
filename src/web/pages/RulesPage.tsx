@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { PARSER_TYPES, RULE_TYPES, type ParserType, type RuleType } from "@shared/types";
+import { useI18n, type TranslateFn, type TranslationKey } from "@web/i18n";
 import {
   api,
   type RuleSetDetail,
@@ -48,47 +49,47 @@ interface RulesPageProps {
   onConsumeInitialTarget?: () => void;
 }
 
-const CATEGORIES = [
-  { id: "all", label: "全部" },
-  { id: "ai", label: "AI" },
-  { id: "direct", label: "直连" },
-  { id: "proxy", label: "代理" },
-  { id: "reject", label: "拦截" },
-  { id: "custom", label: "自定义" },
-] as const;
+const CATEGORIES: ReadonlyArray<{ id: string; labelKey: TranslationKey }> = [
+  { id: "all", labelKey: "rules.catAll" },
+  { id: "ai", labelKey: "rules.catAiShort" },
+  { id: "direct", labelKey: "rules.catDirectShort" },
+  { id: "proxy", labelKey: "rules.catProxyShort" },
+  { id: "reject", labelKey: "rules.catRejectShort" },
+  { id: "custom", labelKey: "rules.catCustomShort" },
+];
 
-function renderStatusBadge(rs: RuleSetListItem) {
+function renderStatusBadge(rs: RuleSetListItem, t: TranslateFn) {
   if (rs.lastSyncStatus === "pending") {
     return (
       <Badge size="sm" variant="secondary">
-        未同步
+        {t("rules.status.pending")}
       </Badge>
     );
   }
   if (rs.lastSyncStatus === "error") {
     return (
       <Badge size="sm" variant="error">
-        同步失败
+        {t("rules.status.error")}
       </Badge>
     );
   }
   if (rs.lastSyncStatus === "partial") {
     return (
       <Badge size="sm" variant="warning">
-        部分 · {rs.ruleCount} 条
+        {t("rules.status.partial", { count: rs.ruleCount })}
       </Badge>
     );
   }
   if (rs.ruleCount === 0) {
     return (
       <Badge size="sm" variant="outline">
-        0 条 (空)
+        {t("rules.status.empty")}
       </Badge>
     );
   }
   return (
     <Badge size="sm" variant="success">
-      {rs.ruleCount} 条
+      {t("rules.status.count", { count: rs.ruleCount })}
     </Badge>
   );
 }
@@ -99,6 +100,7 @@ export function RulesPage({
   initialTab,
   onConsumeInitialTarget,
 }: RulesPageProps) {
+  const { t } = useI18n();
   const [items, setItems] = useState<RuleSetListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RuleSetDetail | null>(null);
@@ -160,9 +162,9 @@ export function RulesPage({
         return res.items[0]?.id ?? null;
       });
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "加载规则集失败");
+      notify("error", err instanceof Error ? err.message : t("rules.loadFailed"));
     }
-  }, [notify]);
+  }, [notify, t]);
 
   const loadDetail = useCallback(
     async (id: string) => {
@@ -170,10 +172,10 @@ export function RulesPage({
         const res = await api.rulesets.get(id);
         setDetail(res);
       } catch (err) {
-        notify("error", err instanceof Error ? err.message : "加载规则集详情失败");
+        notify("error", err instanceof Error ? err.message : t("rules.loadDetailFailed"));
       }
     },
-    [notify]
+    [notify, t]
   );
 
   useEffect(() => {
@@ -217,7 +219,7 @@ export function RulesPage({
         }
       } catch (err) {
         if (!cancelled) {
-          notify("error", err instanceof Error ? err.message : "检索规则条目失败");
+          notify("error", err instanceof Error ? err.message : t("rules.searchFailed"));
         }
       } finally {
         if (!cancelled) {
@@ -230,7 +232,7 @@ export function RulesPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [selectedId, activeTab, entrySearch, previewUpdatedAt, notify]);
+  }, [selectedId, activeTab, entrySearch, previewUpdatedAt, notify, t]);
 
   async function handleCreateRuleSet(e: FormEvent) {
     e.preventDefault();
@@ -241,7 +243,7 @@ export function RulesPage({
         category: newCategory,
         description: newDesc.trim(),
       });
-      notify("success", `已创建规则集 ${res.ruleSet.slug}`);
+      notify("success", t("rules.created", { slug: res.ruleSet.slug }));
       setNewSlug("");
       setNewName("");
       setNewDesc("");
@@ -249,7 +251,7 @@ export function RulesPage({
       await loadList();
       setSelectedId(res.ruleSet.id);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "创建失败");
+      notify("error", err instanceof Error ? err.message : t("rules.createFailed"));
     }
   }
 
@@ -272,10 +274,10 @@ export function RulesPage({
         description: metaDesc.trim(),
       });
       setEditingMeta(false);
-      notify("success", "规则集信息已更新");
+      notify("success", t("rules.metaUpdated"));
       await Promise.all([loadList(), loadDetail(detail.ruleSet.id)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "更新失败");
+      notify("error", err instanceof Error ? err.message : t("rules.updateFailed"));
     } finally {
       setSavingMeta(false);
     }
@@ -284,11 +286,11 @@ export function RulesPage({
   async function runDeleteRuleSet(id: string) {
     try {
       await api.rulesets.delete(id);
-      notify("success", "规则集已删除");
+      notify("success", t("rules.deleted"));
       setSelectedId(null);
       await loadList();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "删除失败");
+      notify("error", err instanceof Error ? err.message : t("rules.deleteFailed"));
     }
   }
 
@@ -299,11 +301,11 @@ export function RulesPage({
       const res = await api.rulesets.sync(selectedId);
       notify(
         "success",
-        `同步完成：${res.result.ruleCount} 条规则 (${res.result.durationMs}ms)`
+        t("rules.syncSuccess", { count: res.result.ruleCount, ms: res.result.durationMs })
       );
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "同步失败");
+      notify("error", err instanceof Error ? err.message : t("rules.syncFailed"));
     } finally {
       setSyncing(false);
     }
@@ -325,12 +327,12 @@ export function RulesPage({
       notify(
         "success",
         srcParser === "inline"
-          ? "已添加内联规则源并编译"
-          : "已添加远程规则源，请点击右上角「同步并编译」拉取规则"
+          ? t("rules.addedInlineSource")
+          : t("rules.addedRemoteSource")
       );
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "添加来源失败");
+      notify("error", err instanceof Error ? err.message : t("rules.addSourceFailed"));
     }
   }
 
@@ -354,19 +356,19 @@ export function RulesPage({
       });
       if (alsoSync && editSrcParser !== "inline") {
         await api.rulesets.sync(selectedId);
-        notify("success", "已保存规则源并同步编译");
+        notify("success", t("rules.savedSourceSynced"));
       } else {
         notify(
           "success",
           editSrcParser === "inline"
-            ? "已保存内联规则并重新编译"
-            : "已更新规则源（点击「同步并编译」生效）"
+            ? t("rules.savedInlineSource")
+            : t("rules.savedSourcePendingSync")
         );
       }
       setEditingSourceId(null);
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "保存来源失败");
+      notify("error", err instanceof Error ? err.message : t("rules.saveSourceFailed"));
     } finally {
       setSavingSource(false);
     }
@@ -378,15 +380,16 @@ export function RulesPage({
       const res = await api.rulesets.updateSource(selectedId, src.id, {
         enabled: !src.enabled,
       });
+      const action = src.enabled ? t("common.disable") : t("common.enable");
       notify(
         "success",
         res.needsSync
-          ? `已${src.enabled ? "停用" : "启用"}「${src.name}」，点击「同步并编译」更新缓存`
-          : `已${src.enabled ? "停用" : "启用"}并重新编译`
+          ? t("rules.toggledNeedsSync", { action, name: src.name })
+          : t("rules.toggledSynced", { action })
       );
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "切换来源状态失败");
+      notify("error", err instanceof Error ? err.message : t("rules.toggleSourceFailed"));
     }
   }
 
@@ -394,10 +397,10 @@ export function RulesPage({
     if (!selectedId) return;
     try {
       await api.rulesets.deleteSource(selectedId, sourceId);
-      notify("success", "已移除来源");
+      notify("success", t("rules.removedSource"));
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "删除来源失败");
+      notify("error", err instanceof Error ? err.message : t("rules.deleteSourceFailed"));
     }
   }
 
@@ -414,10 +417,10 @@ export function RulesPage({
       });
       setPatchValue("");
       setPatchComment("");
-      notify("success", "补丁已生效并更新 KV 缓存");
+      notify("success", t("rules.patchApplied"));
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "添加补丁失败");
+      notify("error", err instanceof Error ? err.message : t("rules.addPatchFailed"));
     }
   }
 
@@ -425,16 +428,16 @@ export function RulesPage({
     if (!selectedId) return;
     try {
       await api.rulesets.deletePatch(selectedId, patchId);
-      notify("success", "补丁已移除并重新编译");
+      notify("success", t("rules.patchRemoved"));
       await Promise.all([loadList(), loadDetail(selectedId)]);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "移除补丁失败");
+      notify("error", err instanceof Error ? err.message : t("rules.deletePatchFailed"));
     }
   }
 
   async function copyUrl(url: string, label: string) {
     await navigator.clipboard.writeText(url);
-    notify("success", `已复制 ${label} 地址`);
+    notify("success", t("rules.copiedUrl", { label }));
   }
 
   const filteredItems = items.filter((rs) => {
@@ -455,15 +458,13 @@ export function RulesPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-            规则集中心
+            {t("rules.title")}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            聚合上游规则源、通过 Patch 精准增删防误杀，自动对外提供 Clash YAML、ShadowRocket / Surge / Loon / QuanX List 与 sing-box JSON
-          </p>
+          <p className="text-sm text-muted-foreground">{t("rules.subtitle")}</p>
         </div>
         <Button onClick={() => setShowCreate((v) => !v)} variant={showCreate ? "outline" : "default"}>
           {showCreate ? <X /> : <Plus />}
-          {showCreate ? "收起表单" : "新建规则集"}
+          {showCreate ? t("rules.collapseForm") : t("rules.newRuleSet")}
         </Button>
       </div>
 
@@ -471,24 +472,27 @@ export function RulesPage({
       {showCreate && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm">新建规则集</CardTitle>
+            <CardTitle className="text-sm">{t("rules.createTitle")}</CardTitle>
             <CardDescription>
-              创建后会生成独立的 <code className="font-mono">/rules/clash/:slug.yaml</code>、
-              <code className="font-mono">/rules/shadowrocket/:slug.list</code>、
-              <code className="font-mono">/rules/qx/:slug.list</code> 与{" "}
-              <code className="font-mono">/rules/sing-box/:slug.json</code> 等多端分发地址
+              {t("rules.createDescBefore")}
+              <code className="font-mono">/rules/clash/:slug.yaml</code>,{" "}
+              <code className="font-mono">/rules/shadowrocket/:slug.list</code>,{" "}
+              <code className="font-mono">/rules/qx/:slug.list</code>
+              {t("rules.createDescAnd")}
+              <code className="font-mono">/rules/sing-box/:slug.json</code>
+              {t("rules.createDescAfter")}
             </CardDescription>
           </CardHeader>
           <CardPanel>
             <form onSubmit={handleCreateRuleSet} className="grid gap-3 md:grid-cols-4">
               <div className="space-y-1">
                 <label htmlFor="rs-slug" className="block text-xs font-medium text-muted-foreground">
-                  Slug（URL 标识）
+                  {t("rules.slugLabel")}
                 </label>
                 <Input
                   id="rs-slug"
                   required
-                  placeholder="如 ai-cursor"
+                  placeholder={t("rules.slugPlaceholder")}
                   value={newSlug}
                   onChange={(e) => setNewSlug(e.target.value)}
                   className="font-mono"
@@ -496,30 +500,30 @@ export function RulesPage({
               </div>
               <div className="space-y-1">
                 <label htmlFor="rs-name" className="block text-xs font-medium text-muted-foreground">
-                  名称
+                  {t("rules.nameLabel")}
                 </label>
                 <Input
                   id="rs-name"
                   required
-                  placeholder="如 Cursor IDE"
+                  placeholder={t("rules.namePlaceholder")}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                 />
               </div>
               <div className="space-y-1">
                 <label htmlFor="rs-cat" className="block text-xs font-medium text-muted-foreground">
-                  分类
+                  {t("rules.categoryLabel")}
                 </label>
                 <Select
                   id="rs-cat"
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
                 >
-                  <option value="ai">ai (AI 服务)</option>
-                  <option value="direct">direct (直连)</option>
-                  <option value="proxy">proxy (代理)</option>
-                  <option value="reject">reject (拦截)</option>
-                  <option value="custom">custom (自定义)</option>
+                  <option value="ai">{t("rules.catAi")}</option>
+                  <option value="direct">{t("rules.catDirect")}</option>
+                  <option value="proxy">{t("rules.catProxy")}</option>
+                  <option value="reject">{t("rules.catReject")}</option>
+                  <option value="custom">{t("rules.catCustom")}</option>
                 </Select>
               </div>
               <div className="flex items-end gap-2">
@@ -528,16 +532,16 @@ export function RulesPage({
                     htmlFor="rs-desc"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    备注
+                    {t("rules.noteLabel")}
                   </label>
                   <Input
                     id="rs-desc"
-                    placeholder="可选描述"
+                    placeholder={t("rules.notePlaceholder")}
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                   />
                 </div>
-                <Button type="submit">创建</Button>
+                <Button type="submit">{t("rules.createBtn")}</Button>
               </div>
             </form>
           </CardPanel>
@@ -554,7 +558,7 @@ export function RulesPage({
                 <Input
                   type="search"
                   size="sm"
-                  placeholder="搜索规则集名称或 slug..."
+                  placeholder={t("rules.searchPlaceholder")}
                   value={listSearch}
                   onChange={(e) => setListSearch(e.target.value)}
                   className="pl-8"
@@ -575,7 +579,7 @@ export function RulesPage({
                           : "bg-background/70 text-muted-foreground hover:bg-accent hover:text-foreground"
                       )}
                     >
-                      {cat.label}
+                      {t(cat.labelKey)}
                     </button>
                   );
                 })}
@@ -585,9 +589,7 @@ export function RulesPage({
             <FramePanel className="max-h-[640px] space-y-1 overflow-y-auto p-1.5">
               {filteredItems.length === 0 ? (
                 <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  {items.length === 0
-                    ? "暂无规则集，可前往总览页一键导入预设或点击右上角新建。"
-                    : "没有匹配当前筛选条件的规则集"}
+                  {items.length === 0 ? t("rules.emptyAll") : t("rules.emptyFiltered")}
                 </div>
               ) : (
                 filteredItems.map((rs) => {
@@ -608,12 +610,15 @@ export function RulesPage({
                         <span className="truncate text-sm font-medium text-foreground">
                           {rs.name}
                         </span>
-                        {renderStatusBadge(rs)}
+                        {renderStatusBadge(rs, t)}
                       </div>
                       <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
                         <span className="truncate font-mono">{rs.slug}</span>
                         <span className="shrink-0">
-                          {rs.sourceCount} 源 · {rs.patchCount} 补丁
+                          {t("rules.sourceAndPatchCount", {
+                            sources: rs.sourceCount,
+                            patches: rs.patchCount,
+                          })}
                         </span>
                       </div>
                     </button>
@@ -631,8 +636,8 @@ export function RulesPage({
               <EmptyMedia>
                 <Database className="size-5" />
               </EmptyMedia>
-              <EmptyTitle>未选择规则集</EmptyTitle>
-              <EmptyDescription>请从规则集列表中选择一个规则集进行管理与预览。</EmptyDescription>
+              <EmptyTitle>{t("rules.emptyDetailTitle")}</EmptyTitle>
+              <EmptyDescription>{t("rules.emptyDetailDesc")}</EmptyDescription>
             </Empty>
           ) : (
             <>
@@ -645,18 +650,18 @@ export function RulesPage({
                       {detail.ruleSet.slug}
                     </Badge>
                     <Badge variant="secondary">{detail.ruleSet.category}</Badge>
-                    {renderStatusBadge(detail.ruleSet)}
+                    {renderStatusBadge(detail.ruleSet, t)}
                   </div>
-                  <CardDescription>{detail.ruleSet.description || "无描述"}</CardDescription>
+                  <CardDescription>{detail.ruleSet.description || t("rules.noDesc")}</CardDescription>
                   <CardAction>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Button size="sm" variant="outline" onClick={startEditMeta}>
                         <Pencil />
-                        编辑信息
+                        {t("rules.editMeta")}
                       </Button>
                       <Button size="sm" onClick={handleSyncCurrent} disabled={syncing}>
                         <RefreshCw className={syncing ? "animate-spin" : ""} />
-                        {syncing ? "同步中..." : "同步并编译"}
+                        {syncing ? t("rules.syncing") : t("rules.syncAndCompile")}
                       </Button>
                       <Button
                         size="sm"
@@ -664,7 +669,7 @@ export function RulesPage({
                         onClick={() => setDeleteTarget(detail.ruleSet)}
                       >
                         <Trash2 />
-                        删除
+                        {t("common.delete")}
                       </Button>
                     </div>
                   </CardAction>
@@ -678,7 +683,7 @@ export function RulesPage({
                     >
                       <div className="space-y-1 sm:col-span-4">
                         <label className="block text-[11px] font-medium text-muted-foreground">
-                          名称
+                          {t("rules.nameLabel")}
                         </label>
                         <Input
                           required
@@ -689,33 +694,33 @@ export function RulesPage({
                       </div>
                       <div className="space-y-1 sm:col-span-3">
                         <label className="block text-[11px] font-medium text-muted-foreground">
-                          分类
+                          {t("rules.categoryLabel")}
                         </label>
                         <Select
                           size="sm"
                           value={metaCategory}
                           onChange={(e) => setMetaCategory(e.target.value)}
                         >
-                          <option value="ai">ai (AI 服务)</option>
-                          <option value="direct">direct (直连)</option>
-                          <option value="proxy">proxy (代理)</option>
-                          <option value="reject">reject (拦截)</option>
-                          <option value="custom">custom (自定义)</option>
+                          <option value="ai">{t("rules.catAi")}</option>
+                          <option value="direct">{t("rules.catDirect")}</option>
+                          <option value="proxy">{t("rules.catProxy")}</option>
+                          <option value="reject">{t("rules.catReject")}</option>
+                          <option value="custom">{t("rules.catCustom")}</option>
                         </Select>
                       </div>
                       <div className="space-y-1 sm:col-span-5">
                         <label className="block text-[11px] font-medium text-muted-foreground">
-                          描述
+                          {t("rules.descLabel")}
                         </label>
                         <div className="flex gap-1.5">
                           <Input
                             size="sm"
                             value={metaDesc}
                             onChange={(e) => setMetaDesc(e.target.value)}
-                            placeholder="可选备注"
+                            placeholder={t("rules.notePlaceholder")}
                           />
                           <Button type="submit" size="sm" loading={savingMeta}>
-                            保存
+                            {t("common.save")}
                           </Button>
                           <Button
                             type="button"
@@ -723,7 +728,7 @@ export function RulesPage({
                             variant="outline"
                             onClick={() => setEditingMeta(false)}
                           >
-                            取消
+                            {t("common.cancel")}
                           </Button>
                         </div>
                       </div>
@@ -733,7 +738,7 @@ export function RulesPage({
                   {detail.ruleSet.lastSyncError && (
                     <Alert variant="warning">
                       <AlertCircle />
-                      <AlertTitle className="text-xs">最近同步提示</AlertTitle>
+                      <AlertTitle className="text-xs">{t("rules.lastSyncAlert")}</AlertTitle>
                       <AlertDescription>{detail.ruleSet.lastSyncError}</AlertDescription>
                     </Alert>
                   )}
@@ -780,7 +785,7 @@ export function RulesPage({
                           size="icon-xs"
                           variant="ghost"
                           onClick={() => copyUrl(ep.url, ep.label)}
-                          aria-label={`复制 ${ep.label} 地址`}
+                          aria-label={t("rules.copyEndpointAria", { label: ep.label })}
                         >
                           <Copy />
                         </Button>
@@ -794,19 +799,19 @@ export function RulesPage({
               <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as RulesPageTab)}>
                 <TabsList>
                   <TabsTab value="sources">
-                    上游规则源
+                    {t("rules.tabSources")}
                     <Badge size="sm" variant="secondary">
                       {detail.sources.length}
                     </Badge>
                   </TabsTab>
                   <TabsTab value="patches">
-                    精准补丁 Patch
+                    {t("rules.tabPatches")}
                     <Badge size="sm" variant="secondary">
                       {detail.patches.length}
                     </Badge>
                   </TabsTab>
                   <TabsTab value="preview">
-                    编译预览
+                    {t("rules.tabPreview")}
                     <Badge size="sm" variant="secondary">
                       {totalCompiledCount}
                     </Badge>
@@ -819,7 +824,7 @@ export function RulesPage({
                     <CardPanel className="space-y-4">
                       {detail.sources.length === 0 ? (
                         <p className="py-4 text-center text-xs text-muted-foreground">
-                          尚未配置上游规则源，可在下方添加一个远程规则链接或内联规则文本。
+                          {t("rules.noSources")}
                         </p>
                       ) : (
                         <div className="space-y-2">
@@ -843,7 +848,7 @@ export function RulesPage({
                                     </Badge>
                                     {!src.enabled && (
                                       <Badge size="sm" variant="secondary">
-                                        已停用
+                                        {t("common.disabled")}
                                       </Badge>
                                     )}
                                   </div>
@@ -856,20 +861,20 @@ export function RulesPage({
                                       }
                                     >
                                       <Pencil />
-                                      {isEditing ? "收起" : "编辑"}
+                                      {isEditing ? t("rules.collapse") : t("common.edit")}
                                     </Button>
                                     <Button
                                       size="xs"
                                       variant="ghost"
                                       onClick={() => handleToggleSource(src)}
                                     >
-                                      {src.enabled ? "停用" : "启用"}
+                                      {src.enabled ? t("common.disable") : t("common.enable")}
                                     </Button>
                                     <Button
                                       size="icon-xs"
                                       variant="ghost"
                                       onClick={() => handleDeleteSource(src.id)}
-                                      aria-label="删除来源"
+                                      aria-label={t("rules.deleteSourceAria")}
                                       className="text-muted-foreground hover:text-destructive-foreground"
                                     >
                                       <Trash2 />
@@ -886,7 +891,7 @@ export function RulesPage({
                                     <div className="grid gap-2 sm:grid-cols-2">
                                       <div className="space-y-1">
                                         <label className="block text-[11px] font-medium text-muted-foreground">
-                                          来源名称
+                                          {t("rules.sourceName")}
                                         </label>
                                         <Input
                                           size="sm"
@@ -896,7 +901,7 @@ export function RulesPage({
                                       </div>
                                       <div className="space-y-1">
                                         <label className="block text-[11px] font-medium text-muted-foreground">
-                                          解析器类型
+                                          {t("rules.parserType")}
                                         </label>
                                         <Select
                                           size="sm"
@@ -917,7 +922,7 @@ export function RulesPage({
                                     {editSrcParser === "inline" ? (
                                       <div className="space-y-1">
                                         <label className="block text-[11px] font-medium text-muted-foreground">
-                                          内联规则文本
+                                          {t("rules.inlineRules")}
                                         </label>
                                         <Textarea
                                           rows={6}
@@ -929,7 +934,7 @@ export function RulesPage({
                                     ) : (
                                       <div className="space-y-1">
                                         <label className="block text-[11px] font-medium text-muted-foreground">
-                                          上游规则 URL
+                                          {t("rules.upstreamUrl")}
                                         </label>
                                         <Input
                                           type="url"
@@ -948,7 +953,7 @@ export function RulesPage({
                                           loading={savingSource}
                                           onClick={() => handleSaveSource(src.id, false)}
                                         >
-                                          保存并编译
+                                          {t("rules.saveAndCompile")}
                                         </Button>
                                       ) : (
                                         <>
@@ -957,7 +962,7 @@ export function RulesPage({
                                             loading={savingSource}
                                             onClick={() => handleSaveSource(src.id, true)}
                                           >
-                                            保存并同步
+                                            {t("rules.saveAndSync")}
                                           </Button>
                                           <Button
                                             size="xs"
@@ -965,7 +970,7 @@ export function RulesPage({
                                             loading={savingSource}
                                             onClick={() => handleSaveSource(src.id, false)}
                                           >
-                                            仅保存
+                                            {t("rules.saveOnly")}
                                           </Button>
                                         </>
                                       )}
@@ -974,7 +979,7 @@ export function RulesPage({
                                         variant="ghost"
                                         onClick={() => setEditingSourceId(null)}
                                       >
-                                        取消
+                                        {t("common.cancel")}
                                       </Button>
                                     </div>
                                   </div>
@@ -992,7 +997,7 @@ export function RulesPage({
                         <Input
                           required
                           size="sm"
-                          placeholder="来源名称"
+                          placeholder={t("rules.sourceNamePlaceholder")}
                           value={srcName}
                           onChange={(e) => setSrcName(e.target.value)}
                           className="sm:col-span-3"
@@ -1012,7 +1017,7 @@ export function RulesPage({
                         {srcParser === "inline" ? (
                           <Input
                             size="sm"
-                            placeholder="首行规则，如 DOMAIN-SUFFIX,example.com"
+                            placeholder={t("rules.inlineFirstLinePlaceholder")}
                             value={srcInline}
                             onChange={(e) => setSrcInline(e.target.value)}
                             className="font-mono sm:col-span-4"
@@ -1030,7 +1035,7 @@ export function RulesPage({
                         )}
                         <Button type="submit" size="sm" variant="secondary" className="sm:col-span-2">
                           <Plus />
-                          添加源
+                          {t("rules.addSourceBtn")}
                         </Button>
                       </form>
                     </CardPanel>
@@ -1041,15 +1046,13 @@ export function RulesPage({
                 <TabsPanel value="patches">
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">精准补丁 (Include / Exclude)</CardTitle>
-                      <CardDescription>
-                        参考 VPSDance/ai-proxy-rules 的 patch 机制：对上游结果追加遗漏项或剔除误杀域名/ASN
-                      </CardDescription>
+                      <CardTitle className="text-sm">{t("rules.patchesTitle")}</CardTitle>
+                      <CardDescription>{t("rules.patchesDesc")}</CardDescription>
                     </CardHeader>
                     <CardPanel className="space-y-4">
                       {detail.patches.length === 0 ? (
                         <p className="py-3 text-center text-xs text-muted-foreground">
-                          当前没有补丁项，可在下方追加或剔除指定规则。
+                          {t("rules.noPatches")}
                         </p>
                       ) : (
                         <div className="space-y-1.5">
@@ -1062,11 +1065,11 @@ export function RulesPage({
                                 <Badge variant={p.action === "include" ? "success" : "error"}>
                                   {p.action === "include" ? (
                                     <>
-                                      <ShieldPlus /> 追加
+                                      <ShieldPlus /> {t("rules.patchInclude")}
                                     </>
                                   ) : (
                                     <>
-                                      <ShieldMinus /> 剔除
+                                      <ShieldMinus /> {t("rules.patchExclude")}
                                     </>
                                   )}
                                 </Badge>
@@ -1081,7 +1084,7 @@ export function RulesPage({
                                 size="icon-xs"
                                 variant="ghost"
                                 onClick={() => handleDeletePatch(p.id)}
-                                aria-label="删除补丁"
+                                aria-label={t("rules.deletePatchAria")}
                                 className="text-muted-foreground hover:text-destructive-foreground"
                               >
                                 <Trash2 />
@@ -1101,8 +1104,8 @@ export function RulesPage({
                           onChange={(e) => setPatchAction(e.target.value as "include" | "exclude")}
                           className="sm:col-span-2"
                         >
-                          <option value="include">追加</option>
-                          <option value="exclude">剔除</option>
+                          <option value="include">{t("rules.patchInclude")}</option>
+                          <option value="exclude">{t("rules.patchExclude")}</option>
                         </Select>
                         <Select
                           size="sm"
@@ -1110,29 +1113,29 @@ export function RulesPage({
                           onChange={(e) => setPatchType(e.target.value as RuleType)}
                           className="font-mono sm:col-span-3"
                         >
-                          {RULE_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
+                          {RULE_TYPES.map((rt) => (
+                            <option key={rt} value={rt}>
+                              {rt}
                             </option>
                           ))}
                         </Select>
                         <Input
                           required
                           size="sm"
-                          placeholder="域名 / CIDR / ASN"
+                          placeholder={t("rules.patchValuePlaceholder")}
                           value={patchValue}
                           onChange={(e) => setPatchValue(e.target.value)}
                           className="font-mono sm:col-span-3"
                         />
                         <Input
                           size="sm"
-                          placeholder="备注（可选）"
+                          placeholder={t("rules.patchCommentPlaceholder")}
                           value={patchComment}
                           onChange={(e) => setPatchComment(e.target.value)}
                           className="sm:col-span-2"
                         />
                         <Button type="submit" size="sm" className="sm:col-span-2">
-                          应用补丁
+                          {t("rules.applyPatch")}
                         </Button>
                       </form>
                     </CardPanel>
@@ -1143,15 +1146,29 @@ export function RulesPage({
                 <TabsPanel value="preview">
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">已编译规则全量检索与预览</CardTitle>
+                      <CardTitle className="text-sm">{t("rules.previewTitle")}</CardTitle>
                       <CardDescription>
                         {entriesResult?.compiled
                           ? entrySearch.trim()
-                            ? `在 KV 全量 ${entriesResult.totalEntries.toLocaleString()} 条规则中匹配 ${entriesResult.matchedEntries.toLocaleString()} 条${entriesResult.matchedEntries > displayedEntries.length ? `（展示前 ${displayedEntries.length} 条）` : ""}`
-                            : `KV 缓存共 ${entriesResult.totalEntries.toLocaleString()} 条规则，此处展示前 ${displayedEntries.length} 条（支持全量关键词搜索）`
+                            ? `${t("rules.previewDescMatched", {
+                                total: entriesResult.totalEntries.toLocaleString(),
+                                matched: entriesResult.matchedEntries.toLocaleString(),
+                              })}${
+                                entriesResult.matchedEntries > displayedEntries.length
+                                  ? t("rules.previewDescMatchedTruncated", {
+                                      shown: displayedEntries.length,
+                                    })
+                                  : ""
+                              }`
+                            : t("rules.previewDescAll", {
+                                total: entriesResult.totalEntries.toLocaleString(),
+                                shown: displayedEntries.length,
+                              })
                           : detail.compiledPreview
-                            ? `KV 缓存共 ${detail.compiledPreview.totalEntries} 条规则，此处展示前 200 条`
-                            : "尚未同步，点击右上角「同步并编译」拉取上游规则并写入 KV 缓存"}
+                            ? t("rules.previewDescFallback", {
+                                total: detail.compiledPreview.totalEntries.toLocaleString(),
+                              })
+                            : t("rules.previewDescUnsynced")}
                       </CardDescription>
                       <CardAction className="w-full sm:w-auto">
                         <div className="relative w-full sm:w-60">
@@ -1159,7 +1176,7 @@ export function RulesPage({
                           <Input
                             type="search"
                             size="sm"
-                            placeholder="全量检索域名 / 类型..."
+                            placeholder={t("rules.searchEntriesPlaceholder")}
                             value={entrySearch}
                             onChange={(e) => setEntrySearch(e.target.value)}
                             className="pl-8"
@@ -1172,10 +1189,14 @@ export function RulesPage({
                       {detail.compiledPreview || entriesResult?.compiled ? (
                         <div className="max-h-80 overflow-y-auto rounded-lg border border-border bg-muted/35 p-2 font-mono text-xs">
                           {searchingEntries ? (
-                            <p className="p-4 text-center text-muted-foreground">正在检索全量规则...</p>
+                            <p className="p-4 text-center text-muted-foreground">
+                              {t("rules.searchingEntries")}
+                            </p>
                           ) : displayedEntries.length === 0 ? (
                             <p className="p-4 text-center text-muted-foreground">
-                              在全部 {totalCompiledCount.toLocaleString()} 条规则中未找到匹配项
+                              {t("rules.noMatchingEntries", {
+                                total: totalCompiledCount.toLocaleString(),
+                              })}
                             </p>
                           ) : (
                             displayedEntries.map((entry, idx) => (
@@ -1200,7 +1221,7 @@ export function RulesPage({
                                   )}
                                   <button
                                     type="button"
-                                    title="快捷添加剔除补丁"
+                                    title={t("rules.quickExcludeTitle")}
                                     onClick={() => {
                                       setPatchAction("exclude");
                                       setPatchType(entry.type);
@@ -1210,7 +1231,7 @@ export function RulesPage({
                                     className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-foreground"
                                   >
                                     <ShieldMinus className="size-3" />
-                                    剔除
+                                    {t("rules.excludeAction")}
                                   </button>
                                 </div>
                               </div>
@@ -1219,9 +1240,7 @@ export function RulesPage({
                         </div>
                       ) : (
                         <Empty className="py-8">
-                          <EmptyDescription>
-                            点击右上角「同步并编译」拉取上游规则并写入 KV 缓存。
-                          </EmptyDescription>
+                          <EmptyDescription>{t("rules.syncPromptEmpty")}</EmptyDescription>
                         </Empty>
                       )}
                     </CardPanel>
@@ -1235,10 +1254,13 @@ export function RulesPage({
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="删除规则集？"
-        description={`确认删除规则集「${deleteTarget?.name ?? ""} (${deleteTarget?.slug ?? ""})」及其所有规则源与补丁吗？`}
-        cancelLabel="取消"
-        confirmLabel="确认删除"
+        title={t("rules.deleteTitle")}
+        description={t("rules.deleteDesc", {
+          name: deleteTarget?.name ?? "",
+          slug: deleteTarget?.slug ?? "",
+        })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("rules.deleteConfirm")}
         variant="destructive"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={async () => {

@@ -63,20 +63,20 @@ export function validateOutboundUrl(rawUrl: string, ownOrigin?: string): URL {
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new Error("无效的 URL 格式");
+    throw new Error("Invalid URL format");
   }
 
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("仅允许 http:// 或 https:// 协议的外部链接");
+    throw new Error("Only http:// and https:// URLs are allowed");
   }
 
   if (parsed.username || parsed.password) {
-    throw new Error("禁止在 URL 中内嵌认证凭据");
+    throw new Error("Embedded credentials in URL are not allowed");
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host) {
-    throw new Error("URL 缺少有效主机名");
+    throw new Error("URL is missing a valid hostname");
   }
 
   if (
@@ -87,31 +87,32 @@ export function validateOutboundUrl(rawUrl: string, ownOrigin?: string): URL {
     host.endsWith(".lan") ||
     host.endsWith(".home.arpa")
   ) {
-    throw new Error("禁止访问本地或内网保留主机名");
+    throw new Error("Access to local or internal reserved hostnames is blocked");
   }
 
   // Block integer / hex / octal single-token IPv4 obfuscation (e.g. http://2130706433)
   if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) {
-    throw new Error("禁止使用纯数字/十六进制 IP 地址");
+    throw new Error("Integer or hexadecimal IP addresses are not allowed");
   }
 
   const ipv4 = parseIpv4Octets(host);
   if (ipv4 && isPrivateOrReservedIpv4(ipv4)) {
-    throw new Error("禁止访问私有、回环或云元数据 IPv4 网段");
+    throw new Error("Access to private, loopback, or cloud metadata IPv4 ranges is blocked");
   }
 
   if (isPrivateOrReservedIpv6(host)) {
-    throw new Error("禁止访问私有、回环或保留 IPv6 地址");
+    throw new Error("Access to private, loopback, or reserved IPv6 addresses is blocked");
   }
 
   if (ownOrigin) {
+    let selfUrl: URL | null = null;
     try {
-      const selfUrl = new URL(ownOrigin);
-      if (parsed.origin.toLowerCase() === selfUrl.origin.toLowerCase()) {
-        throw new Error("禁止递归请求当前服务自身地址");
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message.includes("禁止")) throw err;
+      selfUrl = new URL(ownOrigin);
+    } catch {
+      // Ignore malformed ownOrigin
+    }
+    if (selfUrl && parsed.origin.toLowerCase() === selfUrl.origin.toLowerCase()) {
+      throw new Error("Recursive requests to this service's own origin are blocked");
     }
   }
 
@@ -127,7 +128,7 @@ export async function readResponseTextWithLimit(
     const declared = Number(contentLengthHeader);
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel();
-      throw new Error(`上游响应超过体积限制 (${Math.round(maxBytes / 1024)} KB)`);
+      throw new Error(`Upstream response exceeded size limit (${Math.round(maxBytes / 1024)} KB)`);
     }
   }
 
@@ -147,7 +148,7 @@ export async function readResponseTextWithLimit(
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        throw new Error(`上游响应超过体积限制 (${Math.round(maxBytes / 1024)} KB)`);
+        throw new Error(`Upstream response exceeded size limit (${Math.round(maxBytes / 1024)} KB)`);
       }
       chunks.push(value);
     }
@@ -195,10 +196,10 @@ export async function safeFetchText(
       const location = response.headers.get("Location");
       await response.body?.cancel();
       if (!location) {
-        throw new Error(`HTTP ${response.status} 重定向缺少 Location 头`);
+        throw new Error(`HTTP ${response.status} redirect missing Location header`);
       }
       if (hop >= maxRedirects) {
-        throw new Error("上游重定向次数过多");
+        throw new Error("Too many upstream redirects");
       }
       const nextUrl = new URL(location, currentUrl);
       currentUrl = validateOutboundUrl(nextUrl.toString(), options.ownOrigin);
@@ -218,7 +219,7 @@ export async function safeFetchText(
     };
   }
 
-  throw new Error("上游请求重定向超限");
+  throw new Error("Too many upstream redirects");
 }
 
 export function redactUrlsFromText(input: string): string {

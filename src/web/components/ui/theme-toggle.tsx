@@ -1,4 +1,5 @@
 import { Monitor, Moon, Sun } from "lucide-react";
+import { useI18n } from "@web/i18n";
 import { useTheme, type ThemeMode } from "@web/lib/theme";
 import { cn } from "@web/lib/utils";
 
@@ -9,8 +10,10 @@ interface ThemeToggleProps {
 
 export function ThemeToggle({ className, showLabels = false }: ThemeToggleProps) {
   const { theme, systemTheme, setTheme } = useTheme();
+  const { t } = useI18n();
 
-  const systemHint = systemTheme === "dark" ? "当前深色" : "当前浅色";
+  const systemHint =
+    systemTheme === "dark" ? t("theme.systemHintDark") : t("theme.systemHintLight");
 
   const options: Array<{
     value: ThemeMode;
@@ -20,20 +23,20 @@ export function ThemeToggle({ className, showLabels = false }: ThemeToggleProps)
   }> = [
     {
       value: "system",
-      label: "系统",
-      title: `跟随系统（${systemHint}）`,
+      label: t("theme.system"),
+      title: t("theme.systemTitle", { hint: systemHint }),
       icon: Monitor,
     },
     {
       value: "light",
-      label: "浅色",
-      title: "浅色模式",
+      label: t("theme.light"),
+      title: t("theme.lightTitle"),
       icon: Sun,
     },
     {
       value: "dark",
-      label: "深色",
-      title: "深色模式",
+      label: t("theme.dark"),
+      title: t("theme.darkTitle"),
       icon: Moon,
     },
   ];
@@ -41,7 +44,7 @@ export function ThemeToggle({ className, showLabels = false }: ThemeToggleProps)
   return (
     <div
       role="radiogroup"
-      aria-label="外观主题"
+      aria-label={t("theme.ariaLabel")}
       className={cn(
         "inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/72 p-0.5",
         className

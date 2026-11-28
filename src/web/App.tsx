@@ -9,10 +9,12 @@ import {
   Sliders,
 } from "lucide-react";
 import { TARGET_CLIENTS, type TargetClient } from "@shared/types";
+import { useI18n, type TranslationKey } from "@web/i18n";
 import { api, type AuthState } from "@web/lib/api";
 import { buildHashRoute, parseHashRoute, type TabKey } from "@web/lib/router";
 import { cn } from "@web/lib/utils";
 import { Button } from "@web/components/ui/button";
+import { LanguageSelect } from "@web/components/ui/language-select";
 import { Spinner } from "@web/components/ui/spinner";
 import { ThemeToggle } from "@web/components/ui/theme-toggle";
 import { ConfirmDialog } from "@web/components/ConfirmDialog";
@@ -26,15 +28,15 @@ import { InspectorPage } from "@web/pages/InspectorPage";
 
 const NAV_ITEMS: Array<{
   key: TabKey;
-  label: string;
-  shortLabel: string;
+  labelKey: TranslationKey;
+  shortLabelKey: TranslationKey;
   icon: typeof LayoutDashboard;
 }> = [
-  { key: "dashboard", label: "总览", shortLabel: "总览", icon: LayoutDashboard },
-  { key: "rules", label: "规则中心", shortLabel: "规则", icon: Database },
-  { key: "proxies", label: "节点与订阅", shortLabel: "节点", icon: Server },
-  { key: "profiles", label: "配置方案", shortLabel: "方案", icon: Sliders },
-  { key: "inspector", label: "预览与调试", shortLabel: "调试", icon: FileCode2 },
+  { key: "dashboard", labelKey: "nav.dashboard", shortLabelKey: "nav.dashboard.short", icon: LayoutDashboard },
+  { key: "rules", labelKey: "nav.rules", shortLabelKey: "nav.rules.short", icon: Database },
+  { key: "proxies", labelKey: "nav.proxies", shortLabelKey: "nav.proxies.short", icon: Server },
+  { key: "profiles", labelKey: "nav.profiles", shortLabelKey: "nav.profiles.short", icon: Sliders },
+  { key: "inspector", labelKey: "nav.inspector", shortLabelKey: "nav.inspector.short", icon: FileCode2 },
 ];
 
 const MAX_VISIBLE_TOASTS = 3;
@@ -48,6 +50,7 @@ function isValidTargetClient(val: string | undefined): val is TargetClient {
 }
 
 export function App() {
+  const { t } = useI18n();
   const initialRoute = parseHashRoute(window.location.hash);
 
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -256,11 +259,12 @@ export function App() {
   }, [commitNavigation, profilesDirty, tab]);
 
   const activeNav = NAV_ITEMS.find((item) => item.key === tab) ?? NAV_ITEMS[0];
+  const activeNavLabel = t(activeNav.labelKey);
 
   useEffect(() => {
     if (!auth) return;
-    document.title = auth.authenticated ? `${activeNav.label} — ${auth.appName}` : auth.appName;
-  }, [activeNav.label, auth]);
+    document.title = auth.authenticated ? `${activeNavLabel} — ${auth.appName}` : auth.appName;
+  }, [activeNavLabel, auth]);
 
   function handleInspectProfile(profileId: string, client?: TargetClient) {
     requestSwitchTab("inspector", {
@@ -285,7 +289,7 @@ export function App() {
     return (
       <div className="flex min-h-svh items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        <span>正在加载 Proxy Router...</span>
+        <span>{t("nav.loadingApp")}</span>
       </div>
     );
   }
@@ -313,16 +317,16 @@ export function App() {
               {auth.appName}
             </div>
             <div className="truncate text-[11px] text-muted-foreground">
-              多端代理分流编排
+              {t("nav.sidebarSubtitle")}
             </div>
           </div>
         </div>
 
         <nav
-          aria-label="侧边导航"
+          aria-label={t("nav.sidebarAria")}
           className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2.5"
         >
-          {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
+          {NAV_ITEMS.map(({ key, labelKey, icon: Icon }) => {
             const active = tab === key;
             return (
               <button
@@ -338,7 +342,7 @@ export function App() {
                 )}
               >
                 <Icon className={cn("size-4 shrink-0", active ? "text-foreground" : "opacity-75")} />
-                <span>{label}</span>
+                <span>{t(labelKey)}</span>
               </button>
             );
           })}
@@ -346,7 +350,11 @@ export function App() {
 
         <div className="shrink-0 space-y-2.5 border-t border-sidebar-border p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">主题</span>
+            <span className="text-xs font-medium text-muted-foreground">{t("nav.language")}</span>
+            <LanguageSelect />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">{t("nav.theme")}</span>
             <ThemeToggle />
           </div>
           <Button
@@ -356,7 +364,7 @@ export function App() {
             className="w-full justify-start"
           >
             <LogOut className="size-3.5" />
-            退出登录
+            {t("nav.signOut")}
           </Button>
         </div>
       </aside>
@@ -376,12 +384,13 @@ export function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              <LanguageSelect compact />
               <ThemeToggle />
               <Button
                 variant="outline"
                 size="icon-sm"
                 onClick={handleLogout}
-                aria-label="退出登录"
+                aria-label={t("nav.signOut")}
               >
                 <LogOut className="size-3.5" />
               </Button>
@@ -389,10 +398,10 @@ export function App() {
           </div>
 
           <nav
-            aria-label="移动端导航"
+            aria-label={t("nav.mobileAria")}
             className="grid grid-cols-5 gap-1 border-t border-border/60 px-2 py-1.5"
           >
-            {NAV_ITEMS.map(({ key, label, shortLabel, icon: Icon }) => {
+            {NAV_ITEMS.map(({ key, labelKey, shortLabelKey, icon: Icon }) => {
               const active = tab === key;
               return (
                 <button
@@ -408,8 +417,8 @@ export function App() {
                   )}
                 >
                   <Icon className="size-3.5 shrink-0" />
-                  <span className="truncate sm:hidden">{shortLabel}</span>
-                  <span className="hidden truncate sm:inline">{label}</span>
+                  <span className="truncate sm:hidden">{t(shortLabelKey)}</span>
+                  <span className="hidden truncate sm:inline">{t(labelKey)}</span>
                 </button>
               );
             })}
@@ -455,10 +464,10 @@ export function App() {
 
       <ConfirmDialog
         open={pendingNav !== null}
-        title="离开配置方案编辑器？"
-        description="当前配置方案有未保存的修改。离开页面将丢失这些未保存的更改，确认继续吗？"
-        cancelLabel="留在此页"
-        confirmLabel="放弃修改并离开"
+        title={t("nav.leaveEditorTitle")}
+        description={t("nav.leaveEditorDesc")}
+        cancelLabel={t("nav.leaveEditorCancel")}
+        confirmLabel={t("nav.leaveEditorConfirm")}
         variant="destructive"
         onCancel={() => setPendingNav(null)}
         onConfirm={() => {

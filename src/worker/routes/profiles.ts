@@ -31,7 +31,7 @@ function validateAllProxyGroups(groups: ProxyGroupConfig[]): string | null {
     const errs = validateProxyGroup(groups[i], groups, i);
     if (hasValidationErrors(errs)) {
       const firstErr = Object.values(errs).find(Boolean);
-      return `策略组「${groups[i].name || `#${i + 1}`}」校验失败：${firstErr}`;
+      return `Proxy group "${groups[i].name || `#${i + 1}`}" validation failed: ${firstErr}`;
     }
   }
   return null;
@@ -55,7 +55,7 @@ profileRoutes.post("/", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = ProfileCreateSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Validation failed" }, 400);
   }
 
   const data = parsed.data;
@@ -105,7 +105,7 @@ profileRoutes.patch("/:id", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = ProfileCreateSchema.partial().safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Validation failed" }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -176,7 +176,7 @@ profileRoutes.post("/:id/duplicate", async (c) => {
   if (!existing) return c.json({ error: "Profile not found" }, 404);
 
   const existingParsed = parseProfileRow(existing);
-  const copySuffix = " (副本)";
+  const copySuffix = " (Copy)";
   const copyName = `${existingParsed.name.slice(0, 80 - copySuffix.length)}${copySuffix}`;
   const newId = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -338,7 +338,7 @@ profileRoutes.post("/:id/test-match", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = z.object({ query: z.string().min(1) }).safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: "请输入要测试的域名、URL 或 IP" }, 400);
+    return c.json({ error: "Enter a domain, URL, or IP to test" }, 400);
   }
 
   const db = getDb(c.env.DB);

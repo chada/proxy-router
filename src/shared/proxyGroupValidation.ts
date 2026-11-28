@@ -23,37 +23,92 @@ export interface ProxyGroupValidationErrors {
   cycle?: string;
 }
 
+export interface ProxyGroupValidationMessages {
+  regexTooLong: (max: number) => string;
+  regexControlChars: string;
+  regexBackref: string;
+  regexLookaround: string;
+  regexNestedQuantifier: string;
+  regexAdjacentQuantifier: string;
+  regexInvalid: string;
+  nameRequired: string;
+  nameTooLong: string;
+  nameControlChars: string;
+  nameComma: string;
+  nameReserved: (name: string) => string;
+  nameDuplicate: (name: string) => string;
+  filterInvalid: (reason: string) => string;
+  excludeInvalid: (reason: string) => string;
+  urlRequired: string;
+  urlScheme: string;
+  urlInvalid: string;
+  intervalRange: string;
+  toleranceRange: string;
+  membersRequired: string;
+  cycle: (path: string) => string;
+}
+
+export const DEFAULT_PROXY_GROUP_VALIDATION_MESSAGES: ProxyGroupValidationMessages = {
+  regexTooLong: (max) => `Regex pattern cannot exceed ${max} characters.`,
+  regexControlChars: "Regex pattern cannot contain newlines or null bytes.",
+  regexBackref: "Regex backreferences (\\1-\\9) are disabled for security.",
+  regexLookaround: "Regex lookarounds are disabled for security.",
+  regexNestedQuantifier: "Nested quantifiers may cause ReDoS; simplify the pattern.",
+  regexAdjacentQuantifier: "Adjacent quantifiers are not allowed; simplify the pattern.",
+  regexInvalid: "Invalid regular expression.",
+  nameRequired: "Enter a group name (e.g. AI-US, HK, Auto).",
+  nameTooLong: "Group name cannot exceed 60 characters.",
+  nameControlChars: "Group name cannot contain newlines or control characters.",
+  nameComma: "Group name cannot contain commas (,), which break multi-client syntax.",
+  nameReserved: (name) => `"${name}" is a reserved client policy name; choose another name.`,
+  nameDuplicate: (name) => `A group named "${name}" already exists; use a unique name.`,
+  filterInvalid: (reason) => `Invalid include regex: ${reason}`,
+  excludeInvalid: (reason) => `Invalid exclude regex: ${reason}`,
+  urlRequired: "Test URL is required for url-test / fallback / load-balance groups.",
+  urlScheme: "Test URL must start with http:// or https://.",
+  urlInvalid: "Enter a valid HTTP(S) test URL (e.g. https://www.gstatic.com/generate_204).",
+  intervalRange: "Interval must be an integer between 30 and 86400 seconds.",
+  toleranceRange: "Tolerance must be an integer between 0 and 2000 ms.",
+  membersRequired:
+    'Select at least one node/sub-group, or enable "Auto-include all matching nodes" / source & regex filters.',
+  cycle: (path) =>
+    `Circular group reference detected: ${path}. Remove the cycle to prevent client errors.`,
+};
+
 /**
  * Checks that a regex pattern is bounded and free of common catastrophic backtracking
  * (ReDoS) constructs: nested quantifiers, backreferences, and lookarounds.
  */
-export function isSafeRegexPattern(pattern: string): { safe: boolean; reason?: string } {
+export function isSafeRegexPattern(
+  pattern: string,
+  messages: ProxyGroupValidationMessages = DEFAULT_PROXY_GROUP_VALIDATION_MESSAGES
+): { safe: boolean; reason?: string } {
   const trimmed = pattern.trim();
   if (!trimmed) return { safe: true };
   if (trimmed.length > MAX_REGEX_LENGTH) {
-    return { safe: false, reason: `正则表达式长度不能超过 ${MAX_REGEX_LENGTH} 个字符` };
+    return { safe: false, reason: messages.regexTooLong(MAX_REGEX_LENGTH) };
   }
   if (/[\r\n\0]/.test(trimmed)) {
-    return { safe: false, reason: "正则表达式不能包含换行符或空字符" };
+    return { safe: false, reason: messages.regexControlChars };
   }
 
   const body = trimmed.replace(/^\(\?i\)/, "");
 
   // Reject backreferences (\1 .. \9)
   if (/\\[1-9]/.test(body)) {
-    return { safe: false, reason: "出于安全考虑不支持正则反向引用 (\\1-\\9)" };
+    return { safe: false, reason: messages.regexBackref };
   }
   // Reject lookarounds ((?=...), (?!...), (?<=...), (?<!...))
   if (/\(\?[=!<]/.test(body)) {
-    return { safe: false, reason: "出于安全考虑不支持正则零宽断言" };
+    return { safe: false, reason: messages.regexLookaround };
   }
   // Reject nested quantifiers such as (a+)+, (.*)*, (\w+){2,}, (a|aa)+
   if (/\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*?]|\{\d+,?\d*\})/.test(body)) {
-    return { safe: false, reason: "检测到可能导致 ReDoS 的嵌套量词，请简化表达式" };
+    return { safe: false, reason: messages.regexNestedQuantifier };
   }
   // Reject adjacent quantifiers like ++, **, +*
   if (/[+*]{2,}/.test(body)) {
-    return { safe: false, reason: "检测到连续量词，请简化正则表达式" };
+    return { safe: false, reason: messages.regexAdjacentQuantifier };
   }
 
   try {
@@ -61,13 +116,16 @@ export function isSafeRegexPattern(pattern: string): { safe: boolean; reason?: s
     new RegExp(body, flags);
     return { safe: true };
   } catch (err) {
-    return { safe: false, reason: err instanceof Error ? err.message : "正则表达式语法无效" };
+    return { safe: false, reason: err instanceof Error ? err.message : messages.regexInvalid };
   }
 }
 
-export function validateRegexPattern(pattern: string): string | null {
-  const res = isSafeRegexPattern(pattern);
-  return res.safe ? null : res.reason || "正则表达式无效";
+export function validateRegexPattern(
+  pattern: string,
+  messages: ProxyGroupValidationMessages = DEFAULT_PROXY_GROUP_VALIDATION_MESSAGES
+): string | null {
+  const res = isSafeRegexPattern(pattern, messages);
+  return res.safe ? null : res.reason || messages.regexInvalid;
 }
 
 export function compileSafeRegex(pattern?: string): RegExp | null {
@@ -148,64 +206,65 @@ export function detectProxyGroupCycle(
 export function validateProxyGroup(
   candidate: ProxyGroupConfig,
   allGroups: ProxyGroupConfig[],
-  editingIndex: number | null
+  editingIndex: number | null,
+  messages: ProxyGroupValidationMessages = DEFAULT_PROXY_GROUP_VALIDATION_MESSAGES
 ): ProxyGroupValidationErrors {
   const errors: ProxyGroupValidationErrors = {};
   const trimmedName = candidate.name.trim();
 
   if (!trimmedName) {
-    errors.name = "请输入策略组名称（例如 AI-US、HK、Auto）。";
+    errors.name = messages.nameRequired;
   } else if (trimmedName.length > 60) {
-    errors.name = "策略组名称长度不能超过 60 个字符。";
+    errors.name = messages.nameTooLong;
   } else if (/[\r\n\0]/.test(trimmedName)) {
-    errors.name = "策略组名称不能包含换行符或控制字符。";
+    errors.name = messages.nameControlChars;
   } else if (trimmedName.includes(",")) {
-    errors.name = "策略组名称不能包含英文逗号 (,)，否则会破坏多端策略组与规则语法。";
+    errors.name = messages.nameComma;
   } else if (RESERVED_GROUP_NAMES.has(trimmedName.toUpperCase())) {
-    errors.name = `"${trimmedName}" 是客户端内置保留策略名，请更换其他名称。`;
+    errors.name = messages.nameReserved(trimmedName);
   } else {
     const duplicate = allGroups.some(
       (g, idx) => idx !== editingIndex && g.name.trim().toLowerCase() === trimmedName.toLowerCase()
     );
     if (duplicate) {
-      errors.name = `已存在同名策略组 "${trimmedName}"，请使用唯一名称。`;
+      errors.name = messages.nameDuplicate(trimmedName);
     }
   }
 
-  const filterErr = validateRegexPattern(candidate.filter ?? "");
+  const filterErr = validateRegexPattern(candidate.filter ?? "", messages);
   if (filterErr) {
-    errors.filter = `包含正则无效：${filterErr}`;
+    errors.filter = messages.filterInvalid(filterErr);
   }
-  const excludeErr = validateRegexPattern(candidate.excludeFilter ?? "");
+  const excludeErr = validateRegexPattern(candidate.excludeFilter ?? "", messages);
   if (excludeErr) {
-    errors.excludeFilter = `排除正则无效：${excludeErr}`;
+    errors.excludeFilter = messages.excludeInvalid(excludeErr);
   }
 
   const needsHealthCheck = candidate.type !== "select";
   if (needsHealthCheck) {
     const rawUrl = (candidate.url ?? "").trim();
     if (!rawUrl) {
-      errors.url = "自动测速/故障转移/负载均衡模式必须填写测速 URL。";
+      errors.url = messages.urlRequired;
     } else {
       try {
         const parsed = new URL(rawUrl);
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-          errors.url = "测速 URL 必须以 http:// 或 https:// 开头。";
+          errors.url = messages.urlScheme;
         }
       } catch {
-        errors.url = "请输入有效的 HTTP(S) 测速地址（例如 https://www.gstatic.com/generate_204）。";
+        errors.url = messages.urlInvalid;
       }
     }
 
     const interval = Number(candidate.interval);
     if (!Number.isInteger(interval) || interval < 30 || interval > 86400) {
-      errors.interval = "测速间隔必须为 30 至 86400 秒之间的整数。";
+      errors.interval = messages.intervalRange;
     }
 
     if (candidate.type === "url-test") {
       const tolerance = Number(candidate.tolerance);
       if (!Number.isInteger(tolerance) || tolerance < 0 || tolerance > 2000) {
-        errors.tolerance = "切换容差必须为 0 至 2000 毫秒之间的整数。";
+        errors.tolerance = messages.toleranceRange;
       }
     }
   }
@@ -217,14 +276,13 @@ export function validateProxyGroup(
     (candidate.sourceIds ?? []).length > 0;
 
   if (!hasExplicitMembers && !hasDynamicSelection) {
-    errors.members =
-      "请至少选择一个节点/下级策略组，或开启「自动引入全部节点」/设置订阅源与正则筛选。";
+    errors.members = messages.membersRequired;
   }
 
   if (!errors.name) {
     const cycle = detectProxyGroupCycle(candidate, allGroups, editingIndex);
     if (cycle) {
-      errors.cycle = `检测到策略组循环引用：${cycle.join(" → ")}，会导致 Clash/OpenClash 启动报错，请移除循环依赖。`;
+      errors.cycle = messages.cycle(cycle.join(" → "));
     }
   }
 

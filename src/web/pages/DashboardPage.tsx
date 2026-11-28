@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { TARGET_CLIENTS, type TargetClient } from "@shared/types";
+import { useI18n } from "@web/i18n";
 import { api, type ProfileItem, type SystemOverview } from "@web/lib/api";
 import {
   CLIENT_OPTIONS,
@@ -73,6 +74,7 @@ export function DashboardPage({
   onNavigate,
   onOpenRuleSet,
 }: DashboardPageProps) {
+  const { locale, t } = useI18n();
   const [overview, setOverview] = useState<SystemOverview | null>(null);
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,11 +97,11 @@ export function DashboardPage({
       setOverview(ov);
       setProfiles(prof.items);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "加载总览失败");
+      notify("error", err instanceof Error ? err.message : t("dashboard.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
     void load();
@@ -111,11 +113,14 @@ export function DashboardPage({
       const res = await api.system.seed();
       notify(
         "success",
-        `已初始化 ${res.result.createdRuleSets} 个预设规则集与 ${res.result.createdProfiles} 套配置方案`
+        t("dashboard.seedSuccess", {
+          ruleSets: res.result.createdRuleSets,
+          profiles: res.result.createdProfiles,
+        })
       );
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "初始化失败");
+      notify("error", err instanceof Error ? err.message : t("dashboard.seedFailed"));
     } finally {
       setSeeding(false);
     }
@@ -127,11 +132,15 @@ export function DashboardPage({
       const res = await api.system.syncAll();
       notify(
         "success",
-        `同步完成：成功 ${res.succeeded}，部分/兜底 ${res.partial}，失败 ${res.failed}`
+        t("dashboard.syncSuccess", {
+          succeeded: res.succeeded,
+          partial: res.partial,
+          failed: res.failed,
+        })
       );
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "全量同步失败");
+      notify("error", err instanceof Error ? err.message : t("dashboard.syncFailed"));
     } finally {
       setSyncing(false);
     }
@@ -144,7 +153,7 @@ export function DashboardPage({
   async function handleCopy(profile: ProfileItem, client: TargetClient) {
     await navigator.clipboard.writeText(getProfileSubscribeUrl(profile.token, client));
     setCopiedId(profile.id);
-    notify("success", `已复制「${profile.name}」(${client}) 订阅链接`);
+    notify("success", t("dashboard.copySuccess", { name: profile.name, client }));
     setTimeout(() => setCopiedId(null), 1800);
   }
 
@@ -163,30 +172,34 @@ export function DashboardPage({
 
   const statItems = [
     {
-      label: "规则集 / 总规则数",
+      label: t("dashboard.kpi.ruleSets"),
       value: loading ? "—" : String(stats?.ruleSetCount ?? 0),
-      sub: `共 ${(stats?.totalRules ?? 0).toLocaleString()} 条`,
+      sub: t("dashboard.kpi.ruleSetsSub", { count: (stats?.totalRules ?? 0).toLocaleString(locale) }),
       icon: Database,
       tab: "rules" as const,
     },
     {
-      label: "可用代理节点",
-      value: loading ? "—" : (stats?.totalNodes ?? 0).toLocaleString(),
-      sub: `${stats?.proxySourceCount ?? 0} 源 · 机场 ${stats?.subscriptionCount ?? 0} · 自建 ${stats?.staticNodeSourceCount ?? 0}`,
+      label: t("dashboard.kpi.nodes"),
+      value: loading ? "—" : (stats?.totalNodes ?? 0).toLocaleString(locale),
+      sub: t("dashboard.kpi.nodesSub", {
+        sources: stats?.proxySourceCount ?? 0,
+        subs: stats?.subscriptionCount ?? 0,
+        static: stats?.staticNodeSourceCount ?? 0,
+      }),
       icon: Server,
       tab: "proxies" as const,
     },
     {
-      label: "配置方案",
+      label: t("dashboard.kpi.profiles"),
       value: loading ? "—" : String(stats?.profileCount ?? 0),
-      sub: `每套均支持 ${CLIENT_OPTIONS.length} 端订阅`,
+      sub: t("dashboard.kpi.profilesSub", { count: CLIENT_OPTIONS.length }),
       icon: Sliders,
       tab: "profiles" as const,
     },
     {
-      label: "累计客户端拉取",
-      value: loading ? "—" : (stats?.totalFetches ?? 0).toLocaleString(),
-      sub: "次订阅更新",
+      label: t("dashboard.kpi.fetches"),
+      value: loading ? "—" : (stats?.totalFetches ?? 0).toLocaleString(locale),
+      sub: t("dashboard.kpi.fetchesSub"),
       icon: Activity,
       tab: "inspector" as const,
     },
@@ -200,11 +213,9 @@ export function DashboardPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-            系统总览
+            {t("dashboard.title")}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            统一编排 AI 与日常分流规则，按设备输出多端订阅配置（Clash / OpenClash / ShadowRocket / Surge / Loon / QuanX / sing-box）
-          </p>
+          <p className="text-sm text-muted-foreground">{t("dashboard.subtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isCompletelyEmpty && (
@@ -215,7 +226,7 @@ export function DashboardPage({
               loading={seeding}
             >
               <Sparkles />
-              {isPopulated ? "补充缺失预设" : "一键导入 AI 预设"}
+              {isPopulated ? t("dashboard.fillMissingPresets") : t("dashboard.importAiPresets")}
             </Button>
           )}
           <Button
@@ -228,7 +239,7 @@ export function DashboardPage({
             disabled={syncing || (stats?.ruleSetCount ?? 0) === 0}
           >
             <RefreshCw className={syncing ? "animate-spin" : ""} />
-            {syncing ? "同步上游中..." : "立即全量同步规则"}
+            {syncing ? t("dashboard.syncingUpstream") : t("dashboard.syncAllRules")}
           </Button>
         </div>
       </div>
@@ -276,10 +287,10 @@ export function DashboardPage({
           <CardPanel className="p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                快速上手引导
+                {t("dashboard.onboarding.title")}
               </div>
               <span className="text-xs text-muted-foreground">
-                完成以下步骤即可向各端客户端稳定下发订阅
+                {t("dashboard.onboarding.subtitle")}
               </span>
             </div>
             <div className="grid gap-2.5 md:grid-cols-3">
@@ -291,15 +302,20 @@ export function DashboardPage({
                     <Circle className="size-4 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0">
-                    <div className="font-medium text-foreground">1. 同步上游规则集</div>
+                    <div className="font-medium text-foreground">
+                      {t("dashboard.onboarding.step1Title")}
+                    </div>
                     <div className="truncate text-[11px] text-muted-foreground">
-                      已就绪 {stats?.syncedRuleSets ?? 0} / {stats?.ruleSetCount ?? 0} 个规则集
+                      {t("dashboard.onboarding.step1Sub", {
+                        synced: stats?.syncedRuleSets ?? 0,
+                        total: stats?.ruleSetCount ?? 0,
+                      })}
                     </div>
                   </div>
                 </div>
                 {hasUnsyncedRuleSets && (
                   <Button size="xs" onClick={handleSyncAll} disabled={syncing}>
-                    立即同步
+                    {t("dashboard.onboarding.syncNow")}
                   </Button>
                 )}
               </div>
@@ -312,17 +328,21 @@ export function DashboardPage({
                     <Circle className="size-4 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0">
-                    <div className="font-medium text-foreground">2. 添加机场或自建节点</div>
+                    <div className="font-medium text-foreground">
+                      {t("dashboard.onboarding.step2Title")}
+                    </div>
                     <div className="truncate text-[11px] text-muted-foreground">
                       {(stats?.proxySourceCount ?? 0) > 0
-                        ? `已配置 ${stats?.proxySourceCount} 个节点源`
-                        : "当前无可用代理节点"}
+                        ? t("dashboard.onboarding.step2SubOk", {
+                            count: stats?.proxySourceCount ?? 0,
+                          })
+                        : t("dashboard.onboarding.step2SubEmpty")}
                     </div>
                   </div>
                 </div>
                 {(stats?.proxySourceCount ?? 0) === 0 && (
                   <Button size="xs" variant="outline" onClick={() => onNavigate("proxies")}>
-                    前往添加
+                    {t("dashboard.onboarding.goAdd")}
                   </Button>
                 )}
               </div>
@@ -335,17 +355,19 @@ export function DashboardPage({
                     <Circle className="size-4 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0">
-                    <div className="font-medium text-foreground">3. 扫码导入客户端订阅</div>
+                    <div className="font-medium text-foreground">
+                      {t("dashboard.onboarding.step3Title")}
+                    </div>
                     <div className="truncate text-[11px] text-muted-foreground">
                       {(stats?.profileCount ?? 0) > 0
-                        ? "下方卡片可切换多端订阅"
-                        : "尚未创建配置方案"}
+                        ? t("dashboard.onboarding.step3SubOk")
+                        : t("dashboard.onboarding.step3SubEmpty")}
                     </div>
                   </div>
                 </div>
                 {(stats?.profileCount ?? 0) === 0 && (
                   <Button size="xs" variant="outline" onClick={() => onNavigate("profiles")}>
-                    创建方案
+                    {t("dashboard.onboarding.createProfile")}
                   </Button>
                 )}
               </div>
@@ -361,18 +383,18 @@ export function DashboardPage({
             <Sparkles className="size-5" />
           </EmptyMedia>
           <div className="space-y-1">
-            <EmptyTitle>欢迎使用 Proxy Router</EmptyTitle>
+            <EmptyTitle>{t("dashboard.empty.title")}</EmptyTitle>
             <EmptyDescription>
-              点击下方按钮即可自动导入参考{" "}
+              {t("dashboard.empty.descBefore")}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
                 VPSDance/ai-proxy-rules
-              </code>{" "}
-              的 OpenAI、Claude、Gemini、国内直连、广告拦截规则集，以及一套同时支持 Clash、OpenClash、ShadowRocket、Surge、Loon、Quantumult X 与 sing-box 的多端起步配置方案。
+              </code>
+              {t("dashboard.empty.descAfter")}
             </EmptyDescription>
           </div>
           <Button onClick={handleSeed} loading={seeding} size="sm" className="mt-1">
             <Sparkles />
-            一键导入 AI 预设
+            {t("dashboard.importAiPresets")}
           </Button>
         </Empty>
       )}
@@ -382,9 +404,11 @@ export function DashboardPage({
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              客户端快速订阅
+              {t("dashboard.quickSub.title")}
             </h3>
-            <span className="text-xs text-muted-foreground">共 {profiles.length} 套方案</span>
+            <span className="text-xs text-muted-foreground">
+              {t("dashboard.quickSub.count", { count: profiles.length })}
+            </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             {profiles.map((profile) => {
@@ -404,7 +428,9 @@ export function DashboardPage({
                       )}
                       <CardAction>
                         <Badge variant={profile.enabled ? "outline" : "secondary"}>
-                          {profile.enabled ? "多端通用" : "已停用"}
+                          {profile.enabled
+                            ? t("dashboard.quickSub.universal")
+                            : t("common.disabled")}
                         </Badge>
                       </CardAction>
                     </CardHeader>
@@ -413,7 +439,9 @@ export function DashboardPage({
                       <ClientTabBar
                         compact
                         value={client}
-                        ariaLabel={`${profile.name} 客户端切换`}
+                        ariaLabel={t("dashboard.quickSub.clientSwitchAria", {
+                          name: profile.name,
+                        })}
                         onChange={(nextClient) =>
                           setSelectedClients((prev) => ({
                             ...prev,
@@ -433,7 +461,7 @@ export function DashboardPage({
                       {client === "shadowrocket" && (
                         <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-info/25 bg-info/6 px-2.5 py-1.5 text-[11px]">
                           <span className="min-w-0 flex-1 truncate font-mono text-info-foreground">
-                            节点：{nodesUrl}
+                            {t("dashboard.quickSub.nodesPrefix")} {nodesUrl}
                           </span>
                           <div className="flex shrink-0 items-center gap-1">
                             <Button
@@ -441,10 +469,10 @@ export function DashboardPage({
                               variant="outline"
                               onClick={async () => {
                                 await navigator.clipboard.writeText(nodesUrl);
-                                notify("success", "已复制 ShadowRocket 整合节点订阅链接");
+                                notify("success", t("dashboard.copyNodesSuccess"));
                               }}
                             >
-                              复制
+                              {t("common.copy")}
                             </Button>
                             <Button
                               size="xs"
@@ -452,14 +480,14 @@ export function DashboardPage({
                               onClick={() =>
                                 setQrState({
                                   open: true,
-                                  title: `${profile.name} (整合节点)`,
+                                  title: `${profile.name} ${t("dashboard.quickSub.nodesTitleSuffix")}`,
                                   url: nodesUrl,
                                   client: "shadowrocket",
                                   mode: "nodes",
                                 })
                               }
                             >
-                              扫码
+                              {t("dashboard.quickSub.qr")}
                             </Button>
                           </div>
                         </div>
@@ -469,7 +497,7 @@ export function DashboardPage({
 
                   <CardFooter className="flex-wrap justify-between gap-2 border-t border-border/70 py-3">
                     <span className="text-xs tabular-nums text-muted-foreground">
-                      已拉取 {profile.fetchCount} 次
+                      {t("dashboard.quickSub.fetches", { count: profile.fetchCount })}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -482,7 +510,7 @@ export function DashboardPage({
                         ) : (
                           <Copy />
                         )}
-                        复制
+                        {t("common.copy")}
                       </Button>
                       <Button
                         size="xs"
@@ -498,7 +526,7 @@ export function DashboardPage({
                         }
                       >
                         <QrCode />
-                        扫码
+                        {t("dashboard.quickSub.qr")}
                       </Button>
                       <Button
                         size="xs"
@@ -506,7 +534,7 @@ export function DashboardPage({
                         onClick={() => onInspectProfile(profile.id, client)}
                       >
                         <Eye />
-                        预览
+                        {t("dashboard.quickSub.preview")}
                       </Button>
                     </div>
                   </CardFooter>
@@ -521,27 +549,27 @@ export function DashboardPage({
       {overview && overview.recentLogs.length > 0 && (
         <Frame>
           <FrameHeader>
-            <FrameTitle>最近同步日志</FrameTitle>
-            <FrameDescription>记录最近的上游规则集拉取与编译状态</FrameDescription>
+            <FrameTitle>{t("dashboard.logs.title")}</FrameTitle>
+            <FrameDescription>{t("dashboard.logs.desc")}</FrameDescription>
           </FrameHeader>
           <FramePanel className="overflow-hidden p-0">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead>时间</TableHead>
-                  <TableHead>规则集</TableHead>
-                  <TableHead>触发方式</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>规则数</TableHead>
-                  <TableHead>耗时</TableHead>
-                  <TableHead>详情</TableHead>
+                  <TableHead>{t("dashboard.logs.colTime")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colRuleSet")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colTrigger")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colStatus")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colCount")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colDuration")}</TableHead>
+                  <TableHead>{t("dashboard.logs.colDetails")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {overview.recentLogs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="whitespace-nowrap font-mono text-muted-foreground">
-                      {new Date(log.createdAt).toLocaleString()}
+                      {new Date(log.createdAt).toLocaleString(locale)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {log.ruleSetSlug ? (

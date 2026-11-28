@@ -57,7 +57,7 @@ describe("Security Hardening Controls", () => {
 
   it("enforces bounded streaming response byte limits and redacts URLs in error messages", async () => {
     const oversized = new Response("a".repeat(2048));
-    await expect(readResponseTextWithLimit(oversized, 1024)).rejects.toThrow("超过体积限制");
+    await expect(readResponseTextWithLimit(oversized, 1024)).rejects.toThrow("exceeded size limit");
 
     const okRes = new Response("hello world");
     expect(await readResponseTextWithLimit(okRes, 1024)).toBe("hello world");

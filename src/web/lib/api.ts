@@ -12,6 +12,7 @@ import type {
   SubscriptionUserinfo,
   TargetClient,
 } from "@shared/types";
+import { getActiveLocale, translate } from "@web/i18n";
 
 export interface AuthState {
   authenticated: boolean;
@@ -184,7 +185,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (${res.status})`);
+    throw new Error(
+      data.error || translate(getActiveLocale(), "common.requestFailed", { status: res.status })
+    );
   }
   return data;
 }

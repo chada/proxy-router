@@ -135,7 +135,7 @@ export async function syncProxySource(
         excludePattern: src.excludePattern || undefined,
       });
       if (parsed.length === 0) {
-        throw new Error("订阅响应中未解析出任何有效节点（请检查订阅链接格式）");
+        throw new Error("No valid proxy nodes were parsed from subscription response (check subscription URL format)");
       }
       nodes = parsed;
       const normalizedHeader = mergeSubscriptionUserinfoHeaders([
@@ -397,7 +397,7 @@ export function generateRecommendedProxyGroups(
   const populatedSources = sources.filter((s) => s.nodeCount > 0);
   if (populatedSources.length >= 2) {
     for (const src of populatedSources) {
-      const safeName = `订阅-${src.name.replace(/,/g, " ").trim()}`.slice(0, 60);
+      const safeName = `Sub-${src.name.replace(/,/g, " ").trim()}`.slice(0, 60);
       activeSourceGroups.push({
         name: safeName,
         type: "select",

@@ -138,7 +138,7 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
     slug: "ai-openai",
     name: "OpenAI / ChatGPT",
     category: "ai",
-    description: "来自 VPSDance/ai-proxy-rules 的 OpenAI、ChatGPT 与 Codex 精修规则",
+    description: "Curated OpenAI, ChatGPT & Codex rules from VPSDance/ai-proxy-rules",
     sources: [
       {
         name: "VPSDance OpenAI",
@@ -152,7 +152,7 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
     slug: "ai-anthropic",
     name: "Anthropic / Claude",
     category: "ai",
-    description: "来自 VPSDance/ai-proxy-rules 的 Claude 与 Claude Code 精修规则",
+    description: "Curated Claude & Claude Code rules from VPSDance/ai-proxy-rules",
     sources: [
       {
         name: "VPSDance Anthropic",
@@ -166,7 +166,7 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
     slug: "ai-google",
     name: "Google AI / Gemini",
     category: "ai",
-    description: "Gemini、AI Studio、NotebookLM 与 Antigravity 分流规则",
+    description: "Gemini, AI Studio, NotebookLM & Antigravity routing rules",
     sources: [
       {
         name: "VPSDance Google AI",
@@ -178,9 +178,9 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
   },
   {
     slug: "ai-global",
-    name: "海外 AI 全集 (Global)",
+    name: "Global AI Services",
     category: "ai",
-    description: "包含 OpenAI、Claude、Gemini、Cursor、Copilot、Perplexity 等全部海外 AI 服务",
+    description: "All international AI services including OpenAI, Claude, Gemini, Cursor, Copilot & Perplexity",
     sources: [
       {
         name: "VPSDance AI Global",
@@ -192,9 +192,9 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
   },
   {
     slug: "ai-cn",
-    name: "中国 AI 服务 (CN)",
+    name: "China AI Services (CN)",
     category: "ai",
-    description: "DeepSeek、Kimi、智谱 GLM、通义千问、豆包、MiniMax 等国内 AI 直连规则",
+    description: "Direct routing rules for DeepSeek, Kimi, Zhipu GLM, Qwen, Doubao & MiniMax",
     sources: [
       {
         name: "VPSDance AI CN",
@@ -206,9 +206,9 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
   },
   {
     slug: "lan-private",
-    name: "局域网与私有地址",
+    name: "LAN & Private Addresses",
     category: "direct",
-    description: "本地回环、私有网段与常见内网后缀直连（纯内联，零外网依赖）",
+    description: "Loopback, private CIDR ranges & local suffixes (inline, zero external dependency)",
     sources: [
       {
         name: "Built-in Private LAN",
@@ -235,37 +235,37 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
   },
   {
     slug: "custom-direct",
-    name: "自定义直连",
+    name: "Custom Direct",
     category: "custom",
-    description: "个人手动维护的高优先级直连域名与 IP",
+    description: "High-priority custom domains and IPs forced to DIRECT",
     sources: [
       {
         name: "Custom Direct Rules",
         parserType: "inline",
         groupName: "Custom",
-        inlineContent: "# 在此处添加强制直连的域名或 IP\n# DOMAIN-SUFFIX,example.cn",
+        inlineContent: "# Add domains or IPs to force DIRECT here\n# DOMAIN-SUFFIX,example.cn",
       },
     ],
   },
   {
     slug: "custom-proxy",
-    name: "自定义代理",
+    name: "Custom Proxy",
     category: "custom",
-    description: "个人手动维护的高优先级代理域名与 IP",
+    description: "High-priority custom domains and IPs forced to PROXY",
     sources: [
       {
         name: "Custom Proxy Rules",
         parserType: "inline",
         groupName: "Custom",
-        inlineContent: "# 在此处添加强制走代理的域名或 IP\n# DOMAIN-SUFFIX,example.com",
+        inlineContent: "# Add domains or IPs to force PROXY here\n# DOMAIN-SUFFIX,example.com",
       },
     ],
   },
   {
     slug: "ad-reject",
-    name: "广告拦截精简",
+    name: "Ad Blocking Lite",
     category: "reject",
-    description: "blackmatrix7 精简广告规则集",
+    description: "blackmatrix7 AdvertisingLite rule set",
     sources: [
       {
         name: "blackmatrix7 AdvertisingLite",
@@ -277,9 +277,9 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
   },
   {
     slug: "cn-direct",
-    name: "国内常用直连",
+    name: "China Direct",
     category: "direct",
-    description: "blackmatrix7 中国大陆常用域名与 IP 直连规则",
+    description: "blackmatrix7 common Mainland China direct domains & IPs",
     sources: [
       {
         name: "blackmatrix7 China",
@@ -411,17 +411,17 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
 ];
 
 const DEFAULT_CLASH_ROUTING: RoutingRuleItem[] = [
-  { id: "r-lan", kind: "ruleset", ruleSetSlug: "lan-private", policy: "DIRECT", comment: "局域网直连", enabled: true, noResolve: false },
-  { id: "r-cdir", kind: "ruleset", ruleSetSlug: "custom-direct", policy: "DIRECT", comment: "自定义直连", enabled: true, noResolve: false },
-  { id: "r-cprx", kind: "ruleset", ruleSetSlug: "custom-proxy", policy: "PROXY", comment: "自定义代理", enabled: true, noResolve: false },
-  { id: "r-ad", kind: "ruleset", ruleSetSlug: "ad-reject", policy: "REJECT", comment: "广告拦截", enabled: true, noResolve: false },
-  { id: "r-openai", kind: "ruleset", ruleSetSlug: "ai-openai", policy: "AI-US", comment: "OpenAI 专用节点", enabled: true, noResolve: false },
-  { id: "r-claude", kind: "ruleset", ruleSetSlug: "ai-anthropic", policy: "AI-US", comment: "Anthropic / Claude 专用节点", enabled: true, noResolve: false },
-  { id: "r-gemini", kind: "ruleset", ruleSetSlug: "ai-google", policy: "AI-US", comment: "Google AI / Gemini 专用节点", enabled: true, noResolve: false },
-  { id: "r-aiglob", kind: "ruleset", ruleSetSlug: "ai-global", policy: "AI-Global", comment: "其余海外 AI 服务", enabled: true, noResolve: false },
-  { id: "r-aicn", kind: "ruleset", ruleSetSlug: "ai-cn", policy: "DIRECT", comment: "中国 AI 服务直连", enabled: true, noResolve: false },
-  { id: "r-cn", kind: "ruleset", ruleSetSlug: "cn-direct", policy: "DIRECT", comment: "国内常用域名直连", enabled: true, noResolve: false },
-  { id: "r-geoip-cn", kind: "geoip", value: "CN", policy: "DIRECT", comment: "中国 IP 直连", enabled: true, noResolve: true },
+  { id: "r-lan", kind: "ruleset", ruleSetSlug: "lan-private", policy: "DIRECT", comment: "LAN direct", enabled: true, noResolve: false },
+  { id: "r-cdir", kind: "ruleset", ruleSetSlug: "custom-direct", policy: "DIRECT", comment: "Custom direct", enabled: true, noResolve: false },
+  { id: "r-cprx", kind: "ruleset", ruleSetSlug: "custom-proxy", policy: "PROXY", comment: "Custom proxy", enabled: true, noResolve: false },
+  { id: "r-ad", kind: "ruleset", ruleSetSlug: "ad-reject", policy: "REJECT", comment: "Ad blocking", enabled: true, noResolve: false },
+  { id: "r-openai", kind: "ruleset", ruleSetSlug: "ai-openai", policy: "AI-US", comment: "OpenAI dedicated group", enabled: true, noResolve: false },
+  { id: "r-claude", kind: "ruleset", ruleSetSlug: "ai-anthropic", policy: "AI-US", comment: "Anthropic / Claude dedicated group", enabled: true, noResolve: false },
+  { id: "r-gemini", kind: "ruleset", ruleSetSlug: "ai-google", policy: "AI-US", comment: "Google AI / Gemini dedicated group", enabled: true, noResolve: false },
+  { id: "r-aiglob", kind: "ruleset", ruleSetSlug: "ai-global", policy: "AI-Global", comment: "Other global AI services", enabled: true, noResolve: false },
+  { id: "r-aicn", kind: "ruleset", ruleSetSlug: "ai-cn", policy: "DIRECT", comment: "China AI services direct", enabled: true, noResolve: false },
+  { id: "r-cn", kind: "ruleset", ruleSetSlug: "cn-direct", policy: "DIRECT", comment: "China direct domains", enabled: true, noResolve: false },
+  { id: "r-geoip-cn", kind: "geoip", value: "CN", policy: "DIRECT", comment: "China IP direct", enabled: true, noResolve: true },
 ];
 
 export const DEFAULT_PROXY_GROUPS: ProxyGroupConfig[] = DEFAULT_CLASH_GROUPS;
@@ -753,9 +753,9 @@ export function mergeProfileClientPresets(
 
 export const PRESET_PROFILES: PresetProfileSeed[] = [
   {
-    name: "主力全端方案 (AI 细分流)",
+    name: "Universal Starter (AI Routing)",
     description:
-      "一套配置一次编排，同时输出 Clash / Mihomo、OpenClash、ShadowRocket、Surge、Loon、Quantumult X 与 sing-box 订阅，内置 OpenAI / Claude / Gemini 细分流与防泄漏 DNS",
+      "Single profile exported across Clash / Mihomo, OpenClash, ShadowRocket, Surge, Loon, Quantumult X & sing-box with dedicated OpenAI / Claude / Gemini routing and leak-free DNS",
     targetClient: "universal",
     finalPolicy: "PROXY",
     proxyGroups: DEFAULT_CLASH_GROUPS,

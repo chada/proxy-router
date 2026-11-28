@@ -116,7 +116,7 @@ rulesetRoutes.post("/", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RuleSetCreateSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Validation failed" }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -127,7 +127,7 @@ rulesetRoutes.post("/", async (c) => {
     .limit(1);
 
   if (existing.length > 0) {
-    return c.json({ error: `Slug "${parsed.data.slug}" 已存在` }, 409);
+    return c.json({ error: `Slug "${parsed.data.slug}" already exists` }, 409);
   }
 
   const now = new Date().toISOString();
@@ -154,7 +154,7 @@ rulesetRoutes.patch("/:id", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RuleSetCreateSchema.partial().omit({ slug: true }).safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数校验失败" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Validation failed" }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -193,7 +193,7 @@ rulesetRoutes.post("/:id/sources", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RuleSourceSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "规则源参数无效" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid rule source parameters" }, 400);
   }
 
   const ownOrigin = new URL(c.req.url).origin;
@@ -201,7 +201,7 @@ rulesetRoutes.post("/:id/sources", async (c) => {
     try {
       validateOutboundUrl(parsed.data.url, ownOrigin);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : "规则源 URL 无效" }, 400);
+      return c.json({ error: err instanceof Error ? err.message : "Invalid rule source URL" }, 400);
     }
   }
 
@@ -239,7 +239,7 @@ rulesetRoutes.patch("/:id/sources/:sourceId", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RuleSourceSchema.partial().safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "参数无效" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid parameters" }, 400);
   }
 
   const ownOrigin = new URL(c.req.url).origin;
@@ -247,7 +247,7 @@ rulesetRoutes.patch("/:id/sources/:sourceId", async (c) => {
     try {
       validateOutboundUrl(parsed.data.url, ownOrigin);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : "规则源 URL 无效" }, 400);
+      return c.json({ error: err instanceof Error ? err.message : "Invalid rule source URL" }, 400);
     }
   }
 
@@ -305,7 +305,7 @@ rulesetRoutes.post("/:id/patches", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RulePatchSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message || "Patch 参数无效" }, 400);
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid patch parameters" }, 400);
   }
 
   const db = getDb(c.env.DB);
@@ -351,7 +351,7 @@ rulesetRoutes.post("/:id/sync", async (c) => {
     const result = await syncRuleSet(c.env, ruleSetId, "manual", ownOrigin);
     return c.json({ result });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "同步失败";
+    const msg = err instanceof Error ? err.message : "Sync failed";
     return c.json({ error: msg }, 500);
   }
 });

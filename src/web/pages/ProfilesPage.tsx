@@ -43,6 +43,7 @@ import {
   type TargetClient,
 } from "@shared/types";
 import { testNodeMatchesGroupRegex } from "@shared/proxyGroupValidation";
+import { useI18n } from "@web/i18n";
 import {
   api,
   type AggregatedNodesResponse,
@@ -113,6 +114,7 @@ function defaultClientForProfile(p: ProfileItem | null): TargetClient {
 }
 
 export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: ProfilesPageProps) {
+  const { t } = useI18n();
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [ruleSets, setRuleSets] = useState<RuleSetListItem[]>([]);
   const [proxySources, setProxySources] = useState<ProxySourceListItem[]>([]);
@@ -173,9 +175,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       });
       setAddSlug((prev) => prev || rsRes.items[0]?.slug || "");
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "加载配置方案失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.loadFailed"));
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
     void loadAll();
@@ -255,10 +257,13 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       setDraft({ ...draft, proxyGroups: res.proxyGroups });
       notify(
         "success",
-        `已基于 ${res.totalNodes} 个整合节点自动生成 ${res.proxyGroups.length} 个策略组（点击「保存配置」生效）`
+        t("profiles.autoGroupsDone", {
+          nodes: res.totalNodes,
+          groups: res.proxyGroups.length,
+        })
       );
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "自动生成策略组失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.autoGroupsFailed"));
     } finally {
       setGeneratingGroups(false);
     }
@@ -302,18 +307,18 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       setNewName("");
       setNewDesc("");
       setShowCreate(false);
-      notify("success", `已创建多端通用配置方案「${res.profile.name}」`);
+      notify("success", t("profiles.created", { name: res.profile.name }));
       setProfiles((prev) => [...prev, res.profile]);
       setSelectedId(res.profile.id);
       setDraft(structuredClone(res.profile));
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "创建失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.createFailed"));
     }
   }
 
   async function saveDraft(targetDraft: ProfileItem): Promise<boolean> {
     if (!targetDraft.name.trim()) {
-      notify("error", "方案名称不能为空");
+      notify("error", t("profiles.emptyNameError"));
       return false;
     }
     setSaving(true);
@@ -331,10 +336,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       });
       setProfiles((prev) => prev.map((p) => (p.id === res.profile.id ? res.profile : p)));
       setDraft(structuredClone(res.profile));
-      notify("success", "配置方案已保存并即时生效");
+      notify("success", t("profiles.saved"));
       return true;
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "保存失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.saveFailed"));
       return false;
     } finally {
       setSaving(false);
@@ -353,9 +358,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       setProfiles((prev) => [...prev, res.profile]);
       setSelectedId(res.profile.id);
       setDraft(structuredClone(res.profile));
-      notify("success", `已复制为新方案「${res.profile.name}」`);
+      notify("success", t("profiles.duplicated", { name: res.profile.name }));
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "复制方案失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.duplicateFailed"));
     } finally {
       setDuplicating(false);
     }
@@ -364,14 +369,14 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
   async function runDelete(id: string) {
     try {
       await api.profiles.delete(id);
-      notify("success", "已删除配置方案");
+      notify("success", t("profiles.deleted"));
       const remaining = profiles.filter((p) => p.id !== id);
       setProfiles(remaining);
       const next = remaining[0] ?? null;
       setSelectedId(next?.id ?? null);
       setDraft(next ? structuredClone(next) : null);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "删除失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.deleteFailed"));
     }
   }
 
@@ -383,9 +388,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       setProfiles((prev) =>
         prev.map((p) => (p.id === draft.id ? { ...p, token: res.token } : p))
       );
-      notify("success", "订阅 Token 已重置，多端订阅地址已同步更新");
+      notify("success", t("profiles.tokenRotated"));
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "重置失败");
+      notify("error", err instanceof Error ? err.message : t("profiles.rotateFailed"));
     }
   }
 
@@ -401,7 +406,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
   function handleDiscardChanges() {
     if (!savedProfile) return;
     setDraft(structuredClone(savedProfile));
-    notify("success", "已撤销未保存的修改");
+    notify("success", t("profiles.discarded"));
   }
 
   function moveRoutingRule(index: number, delta: -1 | 1) {
@@ -448,7 +453,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
     if (editingIndex === null) {
       setDraft({ ...draft, proxyGroups: [...draft.proxyGroups, updatedGroup] });
-      notify("success", `已添加策略组「${updatedGroup.name}」（点击「保存配置」写入数据库）`);
+      notify("success", t("profiles.groupAdded", { name: updatedGroup.name }));
       return;
     }
 
@@ -485,9 +490,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
     notify(
       "success",
-      renamed
-        ? `已更新策略组并同步替换关联引用「${oldName} → ${updatedGroup.name}」`
-        : `已更新策略组「${updatedGroup.name}」（点击「保存配置」写入数据库）`
+      renamed && oldName
+        ? t("profiles.groupUpdatedRenamed", { oldName, newName: updatedGroup.name })
+        : t("profiles.groupUpdated", { name: updatedGroup.name })
     );
   }
 
@@ -627,15 +632,13 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-            配置方案编排
+            {t("profiles.title")}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            按场景维护多套配置方案；策略组与分流规则一次维护全端共享，同时输出多端客户端订阅
-          </p>
+          <p className="text-sm text-muted-foreground">{t("profiles.subtitle")}</p>
         </div>
         <Button onClick={() => setShowCreate((v) => !v)} variant={showCreate ? "outline" : "default"}>
           {showCreate ? <X /> : <Plus />}
-          {showCreate ? "收起表单" : "新建配置方案"}
+          {showCreate ? t("profiles.collapseForm") : t("profiles.newProfile")}
         </Button>
       </div>
 
@@ -643,21 +646,19 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       {showCreate && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm">新建配置方案（多端通用）</CardTitle>
-            <CardDescription>
-              创建后会生成独立的订阅 Token，可直接导出 Clash、OpenClash、ShadowRocket、Surge、Loon、Quantumult X 与 sing-box 配置
-            </CardDescription>
+            <CardTitle className="text-sm">{t("profiles.createTitle")}</CardTitle>
+            <CardDescription>{t("profiles.createDesc")}</CardDescription>
           </CardHeader>
           <CardPanel>
             <form onSubmit={handleCreateProfile} className="grid gap-3 md:grid-cols-12">
               <div className="space-y-1 md:col-span-4">
                 <label htmlFor="np-name" className="block text-xs font-medium text-muted-foreground">
-                  方案名称
+                  {t("profiles.nameLabel")}
                 </label>
                 <Input
                   id="np-name"
                   required
-                  placeholder="如 主力场景 / 家里路由器"
+                  placeholder={t("profiles.namePlaceholder")}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                 />
@@ -667,15 +668,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                   htmlFor="np-template"
                   className="block text-xs font-medium text-muted-foreground"
                 >
-                  初始模板
+                  {t("profiles.templateLabel")}
                 </label>
                 <Select
                   id="np-template"
                   value={newTemplate}
                   onChange={(e) => setNewTemplate(e.target.value as "ai-preset" | "blank")}
                 >
-                  <option value="ai-preset">AI 细分流起步模板（推荐）</option>
-                  <option value="blank">空白配置方案</option>
+                  <option value="ai-preset">{t("profiles.templatePreset")}</option>
+                  <option value="blank">{t("profiles.templateBlank")}</option>
                 </Select>
               </div>
               <div className="flex items-end gap-2 md:col-span-5">
@@ -684,16 +685,16 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     htmlFor="np-desc"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    备注
+                    {t("profiles.noteLabel")}
                   </label>
                   <Input
                     id="np-desc"
-                    placeholder="可选描述"
+                    placeholder={t("profiles.notePlaceholder")}
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                   />
                 </div>
-                <Button type="submit">创建</Button>
+                <Button type="submit">{t("profiles.createBtn")}</Button>
               </div>
             </form>
           </CardPanel>
@@ -707,7 +708,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
             <FramePanel className="space-y-1 p-1.5">
               {profiles.length === 0 ? (
                 <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  暂无配置方案，可前往总览页一键导入预设或点击右上角新建。
+                  {t("profiles.emptyList")}
                 </div>
               ) : (
                 profiles.map((p) => {
@@ -731,22 +732,27 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <div className="flex shrink-0 items-center gap-1">
                           {active && isDirty && (
                             <Badge size="sm" variant="warning">
-                              未保存
+                              {t("profiles.unsavedBadge")}
                             </Badge>
                           )}
                           {!p.enabled && (
                             <Badge size="sm" variant="secondary">
-                              已停用
+                              {t("common.disabled")}
                             </Badge>
                           )}
                         </div>
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span className="truncate">
-                          {p.proxyGroups.length} 策略组 · {p.routingRules.length} 分流 · 兜底{" "}
-                          {p.finalPolicy}
+                          {t("profiles.listSummary", {
+                            groups: p.proxyGroups.length,
+                            rules: p.routingRules.length,
+                            finalPolicy: p.finalPolicy,
+                          })}
                         </span>
-                        <span className="shrink-0 tabular-nums">{p.fetchCount} 次</span>
+                        <span className="shrink-0 tabular-nums">
+                          {t("profiles.listFetches", { count: p.fetchCount })}
+                        </span>
                       </div>
                     </button>
                   );
@@ -763,8 +769,8 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
               <EmptyMedia>
                 <Sliders className="size-5" />
               </EmptyMedia>
-              <EmptyTitle>未选择配置方案</EmptyTitle>
-              <EmptyDescription>请从方案列表中选择一个配置方案进行编辑。</EmptyDescription>
+              <EmptyTitle>{t("profiles.emptySelectTitle")}</EmptyTitle>
+              <EmptyDescription>{t("profiles.emptySelectDesc")}</EmptyDescription>
             </Empty>
           ) : (
             <>
@@ -777,17 +783,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <Input
                           value={draft.name}
                           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                          aria-label="方案名称"
+                          aria-label={t("profiles.nameAria")}
                           className="h-8 w-full sm:max-w-sm border-transparent bg-transparent px-1.5 font-heading text-base font-semibold shadow-none hover:border-border focus-visible:border-ring focus-visible:bg-background"
                         />
-                        <Badge variant="outline">多端通用 · 7 客户端</Badge>
-                        {isDirty && <Badge variant="warning">有未保存修改</Badge>}
+                        <Badge variant="outline">{t("profiles.universalBadge")}</Badge>
+                        {isDirty && <Badge variant="warning">{t("profiles.dirtyBadge")}</Badge>}
                       </div>
                       <Input
                         value={draft.description}
-                        placeholder="添加方案说明（可选）..."
+                        placeholder={t("profiles.descPlaceholder")}
                         onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                        aria-label="方案备注"
+                        aria-label={t("profiles.descAria")}
                         className="h-7 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:text-foreground"
                       />
                     </div>
@@ -798,17 +804,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         variant={draft.enabled ? "outline" : "secondary"}
                         onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
                       >
-                        {draft.enabled ? "启用中" : "已停用"}
+                        {draft.enabled ? t("profiles.enabledBadge") : t("common.disabled")}
                       </Button>
                       {isDirty && (
                         <Button size="sm" variant="ghost" onClick={handleDiscardChanges}>
                           <RotateCcw />
-                          放弃修改
+                          {t("profiles.discardChanges")}
                         </Button>
                       )}
                       <Button size="sm" onClick={handleSave} loading={saving}>
                         <Save />
-                        保存配置
+                        {t("profiles.saveProfile")}
                       </Button>
                       <Button
                         size="sm"
@@ -823,7 +829,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         }}
                       >
                         <CopyPlus />
-                        复制方案
+                        {t("profiles.duplicateProfile")}
                       </Button>
                       <Button
                         size="sm"
@@ -837,7 +843,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         }
                       >
                         <Trash2 />
-                        删除
+                        {t("common.delete")}
                       </Button>
                     </div>
                   </div>
@@ -847,10 +853,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-2">
                         <span className="text-xs font-semibold tracking-wider text-foreground uppercase">
-                          多端订阅导出
+                          {t("profiles.exportTitle")}
                         </span>
                         <span className="text-[11px] text-muted-foreground">
-                          下方策略组与分流规则一次维护，在此切换客户端获取订阅
+                          {t("profiles.exportHint")}
                         </span>
                       </div>
 
@@ -860,20 +866,20 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         onClick={() => setPendingDialog({ type: "rotate-token" })}
                       >
                         <KeyRound />
-                        重置 Token
+                        {t("profiles.rotateToken")}
                       </Button>
                     </div>
 
                     <ClientTabBar
                       value={activeClient}
                       onChange={setActiveClient}
-                      ariaLabel="订阅客户端切换"
+                      ariaLabel={t("profiles.switchClientAria")}
                     />
 
                     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/25 px-2.5 py-2">
                       <ClientIcon client={activeClient} />
                       <Badge variant="secondary" className="shrink-0">
-                        {activeClientMeta.desc}
+                        {t(activeClientMeta.descKey)}
                       </Badge>
                       <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                         {activeSubUrl}
@@ -884,9 +890,11 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             type="button"
                             onClick={() => setEditorTab("preset")}
                             className="cursor-pointer rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
-                            title="点击前往调整 ShadowRocket 编译参数"
+                            title={t("profiles.srModeTooltip")}
                           >
-                            {srPreset.policyMode === "proxy-groups" ? "模式：多策略组" : "模式：经典单代理"}
+                            {srPreset.policyMode === "proxy-groups"
+                              ? t("profiles.srModeGroup")
+                              : t("profiles.srModeSimple")}
                           </button>
                         )}
                         <Button
@@ -894,17 +902,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                           variant="outline"
                           onClick={async () => {
                             await navigator.clipboard.writeText(activeSubUrl);
-                            notify("success", `已复制 ${activeClientMeta.label} 订阅地址`);
+                            notify("success", t("profiles.copiedSub", { client: activeClientMeta.label }));
                           }}
                         >
-                          <Copy /> 复制
+                          <Copy /> {t("common.copy")}
                         </Button>
                         <Button
                           size="xs"
                           variant="outline"
                           onClick={() => setQrState({ open: true, mode: "config" })}
                         >
-                          <QrCode /> 二维码
+                          <QrCode /> {t("profiles.qrCode")}
                         </Button>
                         {onInspectProfile && (
                           <Button
@@ -912,7 +920,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             variant="secondary"
                             onClick={() => onInspectProfile(draft.id, activeClient)}
                           >
-                            <Eye /> 预览
+                            <Eye /> {t("profiles.preview")}
                           </Button>
                         )}
                       </div>
@@ -921,7 +929,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     {activeClient === "shadowrocket" && (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-info/25 bg-info/6 px-2.5 py-2">
                         <Badge variant="info" className="shrink-0">
-                          ShadowRocket 整合节点 (Base64)
+                          {t("profiles.srNodesBadge")}
                         </Badge>
                         <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                           {getProfileNodesUrl(draft.token)}
@@ -932,17 +940,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             variant="outline"
                             onClick={async () => {
                               await navigator.clipboard.writeText(getProfileNodesUrl(draft.token));
-                              notify("success", "已复制 ShadowRocket 整合节点订阅地址");
+                              notify("success", t("profiles.copiedSrNodes"));
                             }}
                           >
-                            <Copy /> 复制
+                            <Copy /> {t("common.copy")}
                           </Button>
                           <Button
                             size="xs"
                             variant="secondary"
                             onClick={() => setQrState({ open: true, mode: "nodes" })}
                           >
-                            <QrCode /> 扫码导入节点
+                            <QrCode /> {t("profiles.scanImportNodes")}
                           </Button>
                         </div>
                       </div>
@@ -951,7 +959,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     {activeClient === "surge" && surgePreset.proxyDelivery === "policy-path" && (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-info/25 bg-info/6 px-2.5 py-2">
                         <Badge variant="info" className="shrink-0">
-                          Surge 节点列表 (.list)
+                          {t("profiles.surgeNodesBadge")}
                         </Badge>
                         <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                           {getProfileSurgeNodesUrl(draft.token)}
@@ -961,10 +969,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                           variant="outline"
                           onClick={async () => {
                             await navigator.clipboard.writeText(getProfileSurgeNodesUrl(draft.token));
-                            notify("success", "已复制 Surge 节点列表订阅地址");
+                            notify("success", t("profiles.copiedSurgeNodes"));
                           }}
                         >
-                          <Copy /> 复制
+                          <Copy /> {t("common.copy")}
                         </Button>
                       </div>
                     )}
@@ -972,7 +980,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     {activeClient === "quantumultx" && qxPreset.proxyDelivery === "server-remote" && (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-info/25 bg-info/6 px-2.5 py-2">
                         <Badge variant="info" className="shrink-0">
-                          QuanX 节点列表 (.txt)
+                          {t("profiles.qxNodesBadge")}
                         </Badge>
                         <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                           {getProfileQxNodesUrl(draft.token)}
@@ -982,10 +990,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                           variant="outline"
                           onClick={async () => {
                             await navigator.clipboard.writeText(getProfileQxNodesUrl(draft.token));
-                            notify("success", "已复制 Quantumult X 节点列表地址");
+                            notify("success", t("profiles.copiedQxNodes"));
                           }}
                         >
-                          <Copy /> 复制
+                          <Copy /> {t("common.copy")}
                         </Button>
                       </div>
                     )}
@@ -997,27 +1005,27 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
               <Tabs value={editorTab} onValueChange={setEditorTab}>
                 <TabsList>
                   <TabsTab value="groups">
-                    节点与策略组
+                    {t("profiles.tabGroups")}
                     <Badge size="sm" variant="secondary">
                       {draft.proxyGroups.length}
                     </Badge>
                     <span className="hidden text-[10px] font-normal text-muted-foreground sm:inline">
-                      多端共享
+                      {t("profiles.sharedBadge")}
                     </span>
                   </TabsTab>
                   <TabsTab value="routing">
-                    分流规则顺序
+                    {t("profiles.tabRouting")}
                     <Badge size="sm" variant="secondary">
                       {draft.routingRules.length}
                     </Badge>
                     <span className="hidden text-[10px] font-normal text-muted-foreground sm:inline">
-                      多端共享
+                      {t("profiles.sharedBadge")}
                     </span>
                   </TabsTab>
                   <TabsTab value="preset">
-                    客户端编译参数
+                    {t("profiles.tabPreset")}
                     <span className="hidden text-[10px] font-normal text-muted-foreground sm:inline">
-                      按端独立
+                      {t("profiles.perClientBadge")}
                     </span>
                   </TabsTab>
                 </TabsList>
@@ -1028,10 +1036,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                   {proxySources.length > 0 && (
                     <Card>
                       <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">绑定节点源</CardTitle>
+                        <CardTitle className="text-sm">{t("profiles.boundSourcesTitle")}</CardTitle>
                         <CardDescription>
-                          不勾选则默认整合全部已启用订阅源与自建节点（当前节点池共 {poolNodes.length}{" "}
-                          个节点）
+                          {t("profiles.boundSourcesDesc", { count: poolNodes.length })}
                         </CardDescription>
                       </CardHeader>
                       <CardPanel>
@@ -1061,7 +1068,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 />
                                 <span className="font-medium text-foreground">{src.name}</span>
                                 <Badge size="sm" variant="secondary">
-                                  {src.nodeCount} 节点
+                                  {t("profiles.nodeCountBadge", { count: src.nodeCount })}
                                 </Badge>
                               </label>
                             );
@@ -1074,11 +1081,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                   <Card>
                     <CardHeader className="pb-3">
                       <CardTitle className="text-sm">
-                        共享策略组 (Proxy Groups: {draft.proxyGroups.length})
+                        {t("profiles.groupsTitle", { count: draft.proxyGroups.length })}
                       </CardTitle>
-                      <CardDescription>
-                        节点源与策略组一次维护，自动适配全部 7 款客户端；点击任意策略组的「编辑」即可勾选节点与正则筛选
-                      </CardDescription>
+                      <CardDescription>{t("profiles.groupsDesc")}</CardDescription>
                       <CardAction>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Button
@@ -1088,7 +1093,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             loading={generatingGroups}
                           >
                             <Sparkles />
-                            按源与地区自动生成
+                            {t("profiles.autoGenerate")}
                           </Button>
                           <Button
                             size="sm"
@@ -1101,7 +1106,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             }
                           >
                             <Plus />
-                            新建策略组
+                            {t("profiles.newGroup")}
                           </Button>
                         </div>
                       </CardAction>
@@ -1110,10 +1115,8 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     <CardPanel>
                       {draft.proxyGroups.length === 0 ? (
                         <Empty className="py-8">
-                          <EmptyTitle>暂无策略组</EmptyTitle>
-                          <EmptyDescription>
-                            点击右上角「新建策略组」或「按源与地区自动生成」。
-                          </EmptyDescription>
+                          <EmptyTitle>{t("profiles.noGroupsTitle")}</EmptyTitle>
+                          <EmptyDescription>{t("profiles.noGroupsDesc")}</EmptyDescription>
                         </Empty>
                       ) : (
                         <div className="space-y-2">
@@ -1141,14 +1144,16 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                     </Badge>
                                     {isEmptyWithPool ? (
                                       <Badge size="sm" variant="warning">
-                                        0 成员 · 将回退 DIRECT
+                                        {t("profiles.emptyGroupWarn")}
                                       </Badge>
                                     ) : (
                                       <Badge
                                         size="sm"
                                         variant={effectiveList.length > 0 ? "success" : "secondary"}
                                       >
-                                        共 {effectiveList.length} 成员
+                                        {t("profiles.memberCountBadge", {
+                                          count: effectiveList.length,
+                                        })}
                                       </Badge>
                                     )}
                                     {g.type === "url-test" && (
@@ -1168,13 +1173,14 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                     )}
                                     {g.sourceIds && g.sourceIds.length > 0 && (
                                       <Badge size="sm" variant="info">
-                                        限定源:{" "}
-                                        {g.sourceIds
-                                          .map(
-                                            (id) =>
-                                              proxySources.find((s) => s.id === id)?.name ?? id
-                                          )
-                                          .join(", ")}
+                                        {t("profiles.sourceScopeBadge", {
+                                          names: g.sourceIds
+                                            .map(
+                                              (id) =>
+                                                proxySources.find((s) => s.id === id)?.name ?? id
+                                            )
+                                            .join(", "),
+                                        })}
                                       </Badge>
                                     )}
                                     {g.filter && (
@@ -1190,7 +1196,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       variant="ghost"
                                       onClick={() => moveProxyGroup(idx, -1)}
                                       disabled={idx === 0}
-                                      aria-label="上移策略组"
+                                      aria-label={t("profiles.moveGroupUpAria")}
                                     >
                                       <ArrowUp />
                                     </Button>
@@ -1199,7 +1205,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       variant="ghost"
                                       onClick={() => moveProxyGroup(idx, 1)}
                                       disabled={idx === draft.proxyGroups.length - 1}
-                                      aria-label="下移策略组"
+                                      aria-label={t("profiles.moveGroupDownAria")}
                                     >
                                       <ArrowDown />
                                     </Button>
@@ -1215,7 +1221,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       }
                                     >
                                       <Pencil />
-                                      编辑
+                                      {t("common.edit")}
                                     </Button>
                                     <Button
                                       size="icon-xs"
@@ -1228,7 +1234,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                           ),
                                         })
                                       }
-                                      aria-label="删除策略组"
+                                      aria-label={t("profiles.deleteGroupAria")}
                                       className="text-muted-foreground hover:text-destructive-foreground"
                                     >
                                       <Trash2 />
@@ -1238,9 +1244,13 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
                                 {effectiveList.length > 0 && (
                                   <p className="truncate font-mono text-[11px] text-muted-foreground">
-                                    生效成员：{effectiveList.slice(0, 7).join(" · ")}
+                                    {t("profiles.effectiveMembers", {
+                                      items: effectiveList.slice(0, 7).join(" · "),
+                                    })}
                                     {effectiveList.length > 7
-                                      ? ` ...等 ${effectiveList.length} 项`
+                                      ? t("profiles.effectiveMembersMore", {
+                                          count: effectiveList.length,
+                                        })
                                       : ""}
                                   </p>
                                 )}
@@ -1257,17 +1267,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                 <TabsPanel value="routing">
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">分流规则顺序（多端共享，自上而下匹配）</CardTitle>
-                      <CardDescription>
-                        排在前面的规则优先命中；各客户端编译器会自动剔除不支持的规则类型并转换最终兜底语法
-                      </CardDescription>
+                      <CardTitle className="text-sm">{t("profiles.routingTitle")}</CardTitle>
+                      <CardDescription>{t("profiles.routingDesc")}</CardDescription>
                       <CardAction>
                         <div className="flex items-center gap-2 text-xs">
                           <label
                             htmlFor="final-policy-select"
                             className="shrink-0 text-muted-foreground"
                           >
-                            兜底 (MATCH / FINAL):
+                            {t("profiles.finalPolicyLabel")}
                           </label>
                           <Select
                             id="final-policy-select"
@@ -1291,7 +1299,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     <CardPanel className="space-y-4">
                       {draft.routingRules.length === 0 ? (
                         <p className="py-4 text-center text-xs text-muted-foreground">
-                          暂无分流规则，请在下方追加规则集或单条内联规则。
+                          {t("profiles.noRoutingRules")}
                         </p>
                       ) : (
                         <div className="space-y-1.5">
@@ -1359,7 +1367,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   variant="ghost"
                                   onClick={() => moveRoutingRule(idx, -1)}
                                   disabled={idx === 0}
-                                  aria-label="上移"
+                                  aria-label={t("profiles.moveUpAria")}
                                 >
                                   <ArrowUp />
                                 </Button>
@@ -1368,7 +1376,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   variant="ghost"
                                   onClick={() => moveRoutingRule(idx, 1)}
                                   disabled={idx === draft.routingRules.length - 1}
-                                  aria-label="下移"
+                                  aria-label={t("profiles.moveDownAria")}
                                 >
                                   <ArrowDown />
                                 </Button>
@@ -1381,7 +1389,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       routingRules: draft.routingRules.filter((_, i) => i !== idx),
                                     })
                                   }
-                                  aria-label="删除规则"
+                                  aria-label={t("profiles.deleteRuleAria")}
                                   className="text-muted-foreground hover:text-destructive-foreground"
                                 >
                                   <Trash2 />
@@ -1399,21 +1407,21 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                       >
                         <div className="grid gap-2 sm:grid-cols-12">
                           <Select
-                            aria-label="规则来源类型"
+                            aria-label={t("profiles.ruleKindAria")}
                             size="sm"
                             value={addKind}
                             onChange={(e) => setAddKind(e.target.value as RoutingRuleItem["kind"])}
                             className="sm:col-span-3"
                           >
-                            <option value="ruleset">规则集 (ruleset)</option>
-                            <option value="inline">单条内联 (inline)</option>
-                            <option value="geoip">GEOIP</option>
-                            <option value="geosite">GEOSITE</option>
+                            <option value="ruleset">{t("profiles.kindRuleset")}</option>
+                            <option value="inline">{t("profiles.kindInline")}</option>
+                            <option value="geoip">{t("profiles.kindGeoip")}</option>
+                            <option value="geosite">{t("profiles.kindGeosite")}</option>
                           </Select>
 
                           {addKind === "ruleset" ? (
                             <Select
-                              aria-label="选择规则集"
+                              aria-label={t("profiles.selectRuleSetAria")}
                               size="sm"
                               value={addSlug}
                               onChange={(e) => setAddSlug(e.target.value)}
@@ -1428,22 +1436,22 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                           ) : addKind === "inline" ? (
                             <>
                               <Select
-                                aria-label="规则匹配类型"
+                                aria-label={t("profiles.ruleTypeAria")}
                                 size="sm"
                                 value={addRuleType}
                                 onChange={(e) => setAddRuleType(e.target.value as RuleType)}
                                 className="font-mono sm:col-span-3"
                               >
-                                {RULE_TYPES.map((t) => (
-                                  <option key={t} value={t}>
-                                    {t}
+                                {RULE_TYPES.map((rt) => (
+                                  <option key={rt} value={rt}>
+                                    {rt}
                                   </option>
                                 ))}
                               </Select>
                               <Input
                                 required
                                 size="sm"
-                                placeholder="域名或 IP"
+                                placeholder={t("profiles.domainOrIpPlaceholder")}
                                 value={addValue}
                                 onChange={(e) => setAddValue(e.target.value)}
                                 className="font-mono sm:col-span-3"
@@ -1454,7 +1462,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                               required
                               size="sm"
                               placeholder={
-                                addKind === "geoip" ? "国家代码 (如 CN)" : "站点名 (如 google)"
+                                addKind === "geoip"
+                                  ? t("profiles.geoipPlaceholder")
+                                  : t("profiles.geositePlaceholder")
                               }
                               value={addValue}
                               onChange={(e) => setAddValue(e.target.value)}
@@ -1465,7 +1475,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                           <Input
                             required
                             size="sm"
-                            placeholder="出口策略 (如 AI-US)"
+                            placeholder={t("profiles.policyPlaceholder")}
                             value={addPolicy}
                             onChange={(e) => setAddPolicy(e.target.value)}
                             list="policy-suggestions"
@@ -1481,14 +1491,14 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <div className="flex flex-wrap items-center gap-2">
                           <Input
                             size="sm"
-                            placeholder="备注说明（可选）"
+                            placeholder={t("profiles.ruleCommentPlaceholder")}
                             value={addComment}
                             onChange={(e) => setAddComment(e.target.value)}
                             className="min-w-44 flex-1"
                           />
                           <Button type="submit" size="sm" variant="secondary">
                             <Plus />
-                            追加规则
+                            {t("profiles.appendRule")}
                           </Button>
                         </div>
                       </form>
@@ -1502,24 +1512,26 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                     <CardHeader className="pb-3">
                       <CardTitle className="flex items-center gap-2 text-sm">
                         <ClientIcon client={activeClient} />
-                        <span>客户端独立编译参数 — {activeClientMeta.label}</span>
+                        <span>
+                          {t("profiles.presetTitle", { client: activeClientMeta.label })}
+                        </span>
                       </CardTitle>
-                      <CardDescription>
-                        各客户端底层编译参数彼此隔离互不影响，选择下方客户端分别微调
-                      </CardDescription>
+                      <CardDescription>{t("profiles.presetDesc")}</CardDescription>
                     </CardHeader>
                     <CardPanel className="space-y-4">
                       <ClientTabBar
                         value={activeClient}
                         onChange={setActiveClient}
-                        ariaLabel="客户端编译参数切换"
+                        ariaLabel={t("profiles.switchPresetClientAria")}
                       />
 
                       {activeClient === "shadowrocket" ? (
                         <div className="space-y-4">
                           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">规则下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.ruleDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={srPreset.ruleDelivery}
@@ -1529,13 +1541,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="rule-set">远程 RULE-SET（推荐）</option>
-                                <option value="inline">内联展开 [Rule]（离线）</option>
+                                <option value="rule-set">{t("profiles.preset.sr.ruleSet")}</option>
+                                <option value="inline">{t("profiles.preset.sr.ruleInline")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">策略模式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.sr.policyMode")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={srPreset.policyMode}
@@ -1545,13 +1559,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="simple">经典单代理 (PROXY / DIRECT)</option>
-                                <option value="proxy-groups">多策略组 ([Proxy Group])</option>
+                                <option value="simple">{t("profiles.preset.sr.policySimple")}</option>
+                                <option value="proxy-groups">
+                                  {t("profiles.preset.sr.policyGroups")}
+                                </option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs sm:col-span-2 lg:col-span-1">
-                              <span className="font-medium text-muted-foreground">DNS 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dnsServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={srPreset.dnsServer}
@@ -1573,7 +1591,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>写入 update-url（一键更新）</span>
+                              <span>{t("profiles.preset.sr.includeUpdateUrl")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1585,7 +1603,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>bypass-system = true</span>
+                              <span>{t("profiles.preset.sr.bypassSystem")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1597,7 +1615,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>开启 IPv6</span>
+                              <span>{t("profiles.preset.enableIpv6")}</span>
                             </label>
                           </div>
                         </div>
@@ -1605,7 +1623,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <div className="space-y-4">
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">节点下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.proxyDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={surgePreset.proxyDelivery}
@@ -1615,13 +1635,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="inline">内联输出 [Proxy]（推荐）</option>
-                                <option value="policy-path">policy-path 远程节点列表</option>
+                                <option value="inline">{t("profiles.preset.surge.proxyInline")}</option>
+                                <option value="policy-path">
+                                  {t("profiles.preset.surge.proxyPath")}
+                                </option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">规则下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.ruleDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={surgePreset.ruleDelivery}
@@ -1631,13 +1655,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="rule-set">远程 RULE-SET（推荐）</option>
-                                <option value="inline">内联展开到 [Rule]</option>
+                                <option value="rule-set">{t("profiles.preset.surge.ruleSet")}</option>
+                                <option value="inline">{t("profiles.preset.surge.ruleInline")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">DNS 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dnsServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={surgePreset.dnsServer}
@@ -1647,7 +1673,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">加密 DNS (DoH)</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dohServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={surgePreset.dohServer}
@@ -1667,7 +1695,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>写入 #!MANAGED-CONFIG 头</span>
+                              <span>{t("profiles.preset.surge.managedConfig")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1677,7 +1705,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 onChange={(e) => updateSurgePreset({ ipv6: e.target.checked })}
                                 className="accent-primary"
                               />
-                              <span>开启 IPv6</span>
+                              <span>{t("profiles.preset.enableIpv6")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1689,7 +1717,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>生成 [MITM] 段落</span>
+                              <span>{t("profiles.preset.surge.mitm")}</span>
                             </label>
                           </div>
                         </div>
@@ -1697,7 +1725,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <div className="space-y-4">
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">节点下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.proxyDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={loonPreset.proxyDelivery}
@@ -1707,13 +1737,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="inline">内联输出 [Proxy]（推荐）</option>
-                                <option value="remote-proxy">[Remote Proxy] + [Remote Filter]</option>
+                                <option value="inline">{t("profiles.preset.loon.proxyInline")}</option>
+                                <option value="remote-proxy">
+                                  {t("profiles.preset.loon.proxyRemote")}
+                                </option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">规则下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.ruleDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={loonPreset.ruleDelivery}
@@ -1723,13 +1757,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="remote-rule">[Remote Rule] 远程分流（推荐）</option>
-                                <option value="inline">内联展开到 [Rule]</option>
+                                <option value="remote-rule">
+                                  {t("profiles.preset.loon.ruleRemote")}
+                                </option>
+                                <option value="inline">{t("profiles.preset.loon.ruleInline")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">DNS 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dnsServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={loonPreset.dnsServer}
@@ -1739,7 +1777,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">DoH 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dohServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={loonPreset.dohServer}
@@ -1757,7 +1797,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 onChange={(e) => updateLoonPreset({ ipv6: e.target.checked })}
                                 className="accent-primary"
                               />
-                              <span>开启 IPv6</span>
+                              <span>{t("profiles.preset.enableIpv6")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1769,7 +1809,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>启用 [MITM] 基础段</span>
+                              <span>{t("profiles.preset.loon.mitm")}</span>
                             </label>
                           </div>
                         </div>
@@ -1777,7 +1817,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                         <div className="space-y-4">
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">节点下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.proxyDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={qxPreset.proxyDelivery}
@@ -1787,13 +1829,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="inline">内联输出 [server_local]（推荐）</option>
-                                <option value="server-remote">[server_remote] 远程订阅</option>
+                                <option value="inline">{t("profiles.preset.qx.proxyInline")}</option>
+                                <option value="server-remote">
+                                  {t("profiles.preset.qx.proxyRemote")}
+                                </option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">规则下发方式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.ruleDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={qxPreset.ruleDelivery}
@@ -1803,13 +1849,17 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="filter-remote">[filter_remote] 远程规则（推荐）</option>
-                                <option value="inline">内联展开到 [filter_local]</option>
+                                <option value="filter-remote">
+                                  {t("profiles.preset.qx.ruleRemote")}
+                                </option>
+                                <option value="inline">{t("profiles.preset.qx.ruleInline")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">DNS 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dnsServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={qxPreset.dnsServer}
@@ -1821,7 +1871,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">DoH 服务器</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.dohServer")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={qxPreset.dohServer}
@@ -1841,7 +1893,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 onChange={(e) => updateQuantumultXPreset({ ipv6: e.target.checked })}
                                 className="accent-primary"
                               />
-                              <span>开启 IPv6（取消勾选将写入 no-ipv6）</span>
+                              <span>{t("profiles.preset.qx.ipv6")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1853,19 +1905,21 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>生成 [mitm] 段落</span>
+                              <span>{t("profiles.preset.qx.mitm")}</span>
                             </label>
                           </div>
 
                           <p className="text-[11px] text-muted-foreground">
-                            提示：Quantumult X 原生语法支持 SS / VMess / Trojan / VLESS / HTTP；Hysteria2 / TUIC / SOCKS5 节点将在导出时自动跳过并附注释说明。
+                            {t("profiles.preset.qx.note")}
                           </p>
                         </div>
                       ) : activeClient === "singbox" ? (
                         <div className="space-y-4">
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">Schema 版本</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.singbox.schemaVersion")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={singboxPreset.schemaVersion}
@@ -1875,13 +1929,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="1.12">sing-box 1.12+（推荐，新版 DNS / Action）</option>
-                                <option value="1.11">sing-box 1.11 兼容模式</option>
+                                <option value="1.12">{t("profiles.preset.singbox.schema112")}</option>
+                                <option value="1.11">{t("profiles.preset.singbox.schema111")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">规则集下发</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.ruleDelivery")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={singboxPreset.ruleDelivery}
@@ -1891,13 +1947,15 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="rule-set">远程 Source JSON rule_set（推荐）</option>
-                                <option value="inline">内联展开到 route.rules</option>
+                                <option value="rule-set">{t("profiles.preset.singbox.ruleSet")}</option>
+                                <option value="inline">{t("profiles.preset.singbox.ruleInline")}</option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">Inbound 监听模式</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.singbox.inboundMode")}
+                              </span>
                               <Select
                                 size="sm"
                                 value={singboxPreset.inboundMode}
@@ -1907,14 +1965,20 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                   })
                                 }
                               >
-                                <option value="tun-and-mixed">TUN + Mixed 混合模式（推荐）</option>
-                                <option value="tun">仅 TUN 模式</option>
-                                <option value="mixed">仅 Mixed 代理端口</option>
+                                <option value="tun-and-mixed">
+                                  {t("profiles.preset.singbox.inboundBoth")}
+                                </option>
+                                <option value="tun">{t("profiles.preset.singbox.inboundTun")}</option>
+                                <option value="mixed">
+                                  {t("profiles.preset.singbox.inboundMixed")}
+                                </option>
                               </Select>
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">远程 DoH DNS</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.singbox.dnsRemote")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={singboxPreset.dnsRemote}
@@ -1926,7 +1990,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             </label>
 
                             <label className="space-y-1 text-xs">
-                              <span className="font-medium text-muted-foreground">国内直连 DNS</span>
+                              <span className="font-medium text-muted-foreground">
+                                {t("profiles.preset.singbox.dnsDirect")}
+                              </span>
                               <Input
                                 size="sm"
                                 value={singboxPreset.dnsDirect}
@@ -1939,7 +2005,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
                             <label className="space-y-1 text-xs">
                               <span className="font-medium text-muted-foreground">
-                                Clash API 控制地址
+                                {t("profiles.preset.singbox.clashApi")}
                               </span>
                               <Input
                                 size="sm"
@@ -1962,7 +2028,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>启用协议嗅探 (sniff action)</span>
+                              <span>{t("profiles.preset.singbox.enableSniff")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1974,7 +2040,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 }
                                 className="accent-primary"
                               />
-                              <span>开启 Clash API 控制面板</span>
+                              <span>{t("profiles.preset.singbox.enableClashApi")}</span>
                             </label>
 
                             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -1984,7 +2050,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                 onChange={(e) => updateSingBoxPreset({ ipv6: e.target.checked })}
                                 className="accent-primary"
                               />
-                              <span>开启 IPv6</span>
+                              <span>{t("profiles.preset.enableIpv6")}</span>
                             </label>
                           </div>
                         </div>
@@ -1996,7 +2062,9 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                             <div className="space-y-4">
                               <div className="grid gap-3 sm:grid-cols-2">
                                 <label className="space-y-1 text-xs">
-                                  <span className="font-medium text-muted-foreground">节点下发方式</span>
+                                  <span className="font-medium text-muted-foreground">
+                                    {t("profiles.preset.proxyDelivery")}
+                                  </span>
                                   <Select
                                     size="sm"
                                     value={clashPreset.proxyDelivery ?? "merged"}
@@ -2006,13 +2074,19 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       })
                                     }
                                   >
-                                    <option value="merged">整合直出 proxies（推荐）</option>
-                                    <option value="providers">proxy-providers 透传</option>
+                                    <option value="merged">
+                                      {t("profiles.preset.clash.proxyMerged")}
+                                    </option>
+                                    <option value="providers">
+                                      {t("profiles.preset.clash.proxyProviders")}
+                                    </option>
                                   </Select>
                                 </label>
 
                                 <label className="space-y-1 text-xs">
-                                  <span className="font-medium text-muted-foreground">运行模板模式</span>
+                                  <span className="font-medium text-muted-foreground">
+                                    {t("profiles.preset.clash.templateMode")}
+                                  </span>
                                   <Select
                                     size="sm"
                                     value={clashPreset.mode}
@@ -2022,16 +2096,22 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       })
                                     }
                                   >
-                                    <option value="desktop">Clash / Mihomo 桌面完整版</option>
-                                    <option value="openclash-fakeip">OpenClash Fake-IP 完整版</option>
+                                    <option value="desktop">
+                                      {t("profiles.preset.clash.modeDesktop")}
+                                    </option>
+                                    <option value="openclash-fakeip">
+                                      {t("profiles.preset.clash.modeOpenclashFakeip")}
+                                    </option>
                                     <option value="openclash-minimal">
-                                      OpenClash 精简版（插件覆写）
+                                      {t("profiles.preset.clash.modeOpenclashMinimal")}
                                     </option>
                                   </Select>
                                 </label>
 
                                 <label className="space-y-1 text-xs">
-                                  <span className="font-medium text-muted-foreground">规则下发方式</span>
+                                  <span className="font-medium text-muted-foreground">
+                                    {t("profiles.preset.ruleDelivery")}
+                                  </span>
                                   <Select
                                     size="sm"
                                     value={clashPreset.ruleDelivery}
@@ -2041,13 +2121,19 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       })
                                     }
                                   >
-                                    <option value="rule-providers">rule-providers（推荐）</option>
-                                    <option value="inline">内联展开全部规则</option>
+                                    <option value="rule-providers">
+                                      {t("profiles.preset.clash.ruleProviders")}
+                                    </option>
+                                    <option value="inline">
+                                      {t("profiles.preset.clash.ruleInline")}
+                                    </option>
                                   </Select>
                                 </label>
 
                                 <label className="space-y-1 text-xs">
-                                  <span className="font-medium text-muted-foreground">DNS 增强模式</span>
+                                  <span className="font-medium text-muted-foreground">
+                                    {t("profiles.preset.clash.dnsMode")}
+                                  </span>
                                   <Select
                                     size="sm"
                                     value={clashPreset.dnsMode}
@@ -2057,8 +2143,12 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                       })
                                     }
                                   >
-                                    <option value="fake-ip">fake-ip（推荐）</option>
-                                    <option value="redir-host">redir-host</option>
+                                    <option value="fake-ip">
+                                      {t("profiles.preset.clash.dnsFakeip")}
+                                    </option>
+                                    <option value="redir-host">
+                                      {t("profiles.preset.clash.dnsRedir")}
+                                    </option>
                                   </Select>
                                 </label>
                               </div>
@@ -2075,7 +2165,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                     }
                                     className="accent-primary"
                                   />
-                                  <span>剔除 PROCESS-NAME（OpenClash）</span>
+                                  <span>{t("profiles.preset.clash.stripProcess")}</span>
                                 </label>
 
                                 <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -2089,7 +2179,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                     }
                                     className="accent-primary"
                                   />
-                                  <span>启用域名嗅探 Sniffer</span>
+                                  <span>{t("profiles.preset.clash.enableSniffer")}</span>
                                 </label>
 
                                 <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-xs text-foreground">
@@ -2101,7 +2191,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
                                     }
                                     className="accent-primary"
                                   />
-                                  <span>开启 IPv6</span>
+                                  <span>{t("profiles.preset.enableIpv6")}</span>
                                 </label>
                               </div>
                             </div>
@@ -2123,7 +2213,7 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
             open={qrState.open}
             title={
               qrState.mode === "nodes"
-                ? `${draft.name} (整合节点)`
+                ? t("profiles.nodesQrTitle", { name: draft.name })
                 : `${draft.name} · ${activeClientMeta.shortLabel}`
             }
             url={qrState.mode === "nodes" ? getProfileNodesUrl(draft.token) : activeSubUrl}
@@ -2147,11 +2237,11 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
       {/* Confirmation Dialogs */}
       <ConfirmDialog
         open={pendingDialog?.type === "switch-profile"}
-        title="放弃当前未保存修改？"
-        description="当前配置方案存在未保存的编辑内容。您可以先保存再切换，或直接放弃这些修改。"
-        cancelLabel="继续编辑"
-        secondaryLabel="放弃修改并切换"
-        confirmLabel="保存并切换"
+        title={t("profiles.dialog.switchTitle")}
+        description={t("profiles.dialog.switchDesc")}
+        cancelLabel={t("profiles.dialog.switchCancel")}
+        secondaryLabel={t("profiles.dialog.switchSecondary")}
+        confirmLabel={t("profiles.dialog.switchConfirm")}
         loading={saving}
         onCancel={() => setPendingDialog(null)}
         onSecondary={() => {
@@ -2172,11 +2262,11 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
       <ConfirmDialog
         open={pendingDialog?.type === "duplicate-dirty"}
-        title="复制方案前请先处理未保存修改"
-        description="当前方案有未保存的更改。「保存并复制」会先保存修改再创建副本；「仅复制已保存版本」将基于服务器当前版本生成副本。"
-        cancelLabel="取消"
-        secondaryLabel="仅复制已保存版本"
-        confirmLabel="保存并复制"
+        title={t("profiles.dialog.dupTitle")}
+        description={t("profiles.dialog.dupDesc")}
+        cancelLabel={t("common.cancel")}
+        secondaryLabel={t("profiles.dialog.dupSecondary")}
+        confirmLabel={t("profiles.dialog.dupConfirm")}
         loading={saving || duplicating}
         onCancel={() => setPendingDialog(null)}
         onSecondary={async () => {
@@ -2198,10 +2288,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
       <ConfirmDialog
         open={pendingDialog?.type === "auto-groups"}
-        title="确认覆盖现有策略组？"
-        description={`自动生成将基于当前绑定的节点池重新构建推荐策略组，并替换现有的 ${draft?.proxyGroups.length ?? 0} 个策略组（点击「保存配置」后才会写入数据库）。`}
-        cancelLabel="取消"
-        confirmLabel="确认重新生成"
+        title={t("profiles.dialog.autoTitle")}
+        description={t("profiles.dialog.autoDesc", { count: draft?.proxyGroups.length ?? 0 })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("profiles.dialog.autoConfirm")}
         onCancel={() => setPendingDialog(null)}
         onConfirm={async () => {
           setPendingDialog(null);
@@ -2211,10 +2301,10 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
       <ConfirmDialog
         open={pendingDialog?.type === "rotate-token"}
-        title="重置订阅 Token？"
-        description="重置后旧的多端订阅链接将立即失效，所有客户端需重新导入新链接。"
-        cancelLabel="取消"
-        confirmLabel="确认重置"
+        title={t("profiles.dialog.rotateTitle")}
+        description={t("profiles.dialog.rotateDesc")}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("profiles.dialog.rotateConfirm")}
         variant="destructive"
         onCancel={() => setPendingDialog(null)}
         onConfirm={async () => {
@@ -2225,10 +2315,12 @@ export function ProfilesPage({ notify, onInspectProfile, onDirtyChange }: Profil
 
       <ConfirmDialog
         open={pendingDialog?.type === "delete"}
-        title="删除配置方案？"
-        description={`确认删除配置方案「${pendingDialog?.type === "delete" ? pendingDialog.profileName : ""}」吗？删除后对应的多端订阅链接将立即失效且无法恢复。`}
-        cancelLabel="取消"
-        confirmLabel="确认删除"
+        title={t("profiles.dialog.deleteTitle")}
+        description={t("profiles.dialog.deleteDesc", {
+          name: pendingDialog?.type === "delete" ? pendingDialog.profileName : "",
+        })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("profiles.dialog.deleteConfirm")}
         variant="destructive"
         onCancel={() => setPendingDialog(null)}
         onConfirm={async () => {

@@ -217,7 +217,7 @@ describe("Clash / OpenClash Compiler", () => {
 
     const hkGroup = parsed["proxy-groups"].find((g) => g.name === "HK");
     const usGroup = parsed["proxy-groups"].find((g) => g.name === "US");
-    const srcBGroup = parsed["proxy-groups"].find((g) => g.name === "订阅-SelfHost");
+    const srcBGroup = parsed["proxy-groups"].find((g) => g.name === "Sub-SelfHost");
     expect(hkGroup?.proxies).toEqual(["[A] Hong Kong 01"]);
     expect(usGroup?.proxies).toEqual(["[A] US Los Angeles", "[Self] US-AI-Clean"]);
     expect(srcBGroup?.proxies).toEqual(["[Self] US-AI-Clean"]);

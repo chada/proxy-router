@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { useI18n } from "@web/i18n";
 import { Button } from "@web/components/ui/button";
 
 interface ConfirmDialogProps {
@@ -20,15 +21,18 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "确认",
+  confirmLabel,
   secondaryLabel,
-  cancelLabel = "取消",
+  cancelLabel,
   variant = "default",
   loading = false,
   onConfirm,
   onSecondary,
   onCancel,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
+  const resolvedConfirmLabel = confirmLabel ?? t("common.confirm");
+  const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -73,7 +77,7 @@ export function ConfirmDialog({
           variant="ghost"
           size="icon-xs"
           onClick={() => dialogRef.current?.close()}
-          aria-label="关闭弹窗"
+          aria-label={t("common.closeDialog")}
           disabled={loading}
         >
           <X className="size-4" />
@@ -95,7 +99,7 @@ export function ConfirmDialog({
           disabled={loading}
           onClick={() => dialogRef.current?.close()}
         >
-          {cancelLabel}
+          {resolvedCancelLabel}
         </Button>
         {secondaryLabel && onSecondary && (
           <Button
@@ -115,7 +119,7 @@ export function ConfirmDialog({
           loading={loading}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {resolvedConfirmLabel}
         </Button>
       </div>
     </dialog>

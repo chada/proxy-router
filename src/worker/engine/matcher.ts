@@ -86,7 +86,7 @@ export function testRuleMatch(
       query: rawQuery,
       policy: finalPolicy,
       ruleIndex: -1,
-      reason: "请输入有效的域名、URL 或 IP 地址",
+      reason: "Enter a valid domain, URL, or IP address",
     };
   }
 
@@ -108,7 +108,7 @@ export function testRuleMatch(
           ruleType: item.ruleType,
           ruleValue: item.value,
           comment: item.comment,
-          reason: `命中第 ${i + 1} 条内联规则：${item.ruleType},${item.value}`,
+          reason: `Matched inline rule #${i + 1}: ${item.ruleType},${item.value}`,
         };
       }
     } else if (item.kind === "ruleset" && item.ruleSetSlug) {
@@ -125,7 +125,7 @@ export function testRuleMatch(
             ruleType: entry.type,
             ruleValue: entry.value,
             comment: item.comment,
-            reason: `命中规则集 [${item.ruleSetSlug}] 中的 ${entry.type},${entry.value}`,
+            reason: `Matched ${entry.type},${entry.value} in rule set [${item.ruleSetSlug}]`,
           };
         }
       }
@@ -137,6 +137,6 @@ export function testRuleMatch(
     query: target.host,
     policy: finalPolicy,
     ruleIndex: routingRules.length,
-    reason: `未命中任何前置规则（不含需本地 GeoIP 数据库判断的 GEOIP 规则），走兜底策略 ${finalPolicy}`,
+    reason: `No preceding rule matched (excluding GEOIP rules requiring local GeoIP DB); fell back to ${finalPolicy}`,
   };
 }

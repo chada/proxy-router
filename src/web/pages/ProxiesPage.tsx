@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { ClashProxyNode, ProxySourceKind, SubscriptionUserinfo } from "@shared/types";
+import { useI18n, type Locale, type TranslateFn } from "@web/i18n";
 import {
   api,
   type AggregatedNodesResponse,
@@ -68,26 +69,40 @@ function formatBytes(bytes?: number): string {
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[idx]}`;
 }
 
-function formatUserinfo(info: SubscriptionUserinfo | null): string | null {
+function formatUserinfo(
+  info: SubscriptionUserinfo | null,
+  t: TranslateFn,
+  locale: Locale
+): string | null {
   if (!info) return null;
   const parts: string[] = [];
   if (info.total && info.total > 0) {
     const used = (info.upload ?? 0) + (info.download ?? 0);
-    parts.push(`已用 ${formatBytes(used)} / ${formatBytes(info.total)}`);
+    parts.push(
+      t("proxies.usedTraffic", { used: formatBytes(used), total: formatBytes(info.total) })
+    );
   }
   if (info.expire && info.expire > 0) {
     const d = new Date(info.expire * 1000);
-    parts.push(`到期 ${d.toLocaleDateString()}`);
+    parts.push(t("proxies.expiresAt", { date: d.toLocaleDateString(locale) }));
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function TrafficBar({ info }: { info: SubscriptionUserinfo }) {
+function TrafficBar({
+  info,
+  t,
+  locale,
+}: {
+  info: SubscriptionUserinfo;
+  t: TranslateFn;
+  locale: Locale;
+}) {
   const hasTraffic = Boolean(info.total && info.total > 0);
   const used = (info.upload ?? 0) + (info.download ?? 0);
   const pct = hasTraffic ? Math.min(100, Math.max(0, (used / info.total!) * 100)) : 0;
   const expireStr =
-    info.expire && info.expire > 0 ? new Date(info.expire * 1000).toLocaleDateString() : null;
+    info.expire && info.expire > 0 ? new Date(info.expire * 1000).toLocaleDateString(locale) : null;
 
   if (!hasTraffic && !expireStr) return null;
 
@@ -96,10 +111,16 @@ function TrafficBar({ info }: { info: SubscriptionUserinfo }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         {hasTraffic && (
           <span className="font-mono tabular-nums text-foreground">
-            已用 {formatBytes(used)} / {formatBytes(info.total)} ({pct.toFixed(0)}%)
+            {t("proxies.usedTrafficPct", {
+              used: formatBytes(used),
+              total: formatBytes(info.total),
+              pct: pct.toFixed(0),
+            })}
           </span>
         )}
-        {expireStr && <span className="tabular-nums">到期 {expireStr}</span>}
+        {expireStr && (
+          <span className="tabular-nums">{t("proxies.expiresAt", { date: expireStr })}</span>
+        )}
       </div>
       {hasTraffic && (
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -117,6 +138,7 @@ function TrafficBar({ info }: { info: SubscriptionUserinfo }) {
 }
 
 export function ProxiesPage({ notify }: ProxiesPageProps) {
+  const { locale, t } = useI18n();
   const [items, setItems] = useState<ProxySourceListItem[]>([]);
   const [pool, setPool] = useState<AggregatedNodesResponse | null>(null);
   const [loadedOnce, setLoadedOnce] = useState(false);
@@ -165,9 +187,9 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
         return true;
       });
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "加载节点源失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.loadFailed"));
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
     void load();
@@ -183,9 +205,9 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
         excludePattern: excludePattern.trim() || undefined,
       });
       setPreviewNodes(res.nodes);
-      notify("success", `成功解析 ${res.count} 个节点`);
+      notify("success", t("proxies.parseSuccess", { count: res.count }));
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "解析失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.parseFailed"));
     }
   }
 
@@ -214,15 +236,15 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       setPreviewNodes(null);
       setShowAddForm(false);
       if (res.syncResult?.status === "ok") {
-        notify("success", `已加密保存并自动拉取 ${res.syncResult.nodeCount} 个节点`);
+        notify("success", t("proxies.createdSynced", { count: res.syncResult.nodeCount }));
       } else if (res.syncResult?.error) {
-        notify("error", `已保存，但首次拉取失败：${res.syncResult.error}`);
+        notify("error", t("proxies.createdSyncError", { error: res.syncResult.error }));
       } else {
-        notify("success", "节点源已 AES-GCM 加密保存");
+        notify("success", t("proxies.createdSaved"));
       }
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "保存失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.saveFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -233,18 +255,27 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
     try {
       const res = await api.proxies.sync(id);
       if (res.result.status === "ok") {
-        notify("success", `已拉取 ${res.result.nodeCount} 个节点 (${res.result.durationMs}ms)`);
+        notify(
+          "success",
+          t("proxies.syncOk", { count: res.result.nodeCount, ms: res.result.durationMs })
+        );
       } else if (res.result.status === "fallback") {
         notify(
           "error",
-          `拉取失败，已使用 KV 缓存兜底 (${res.result.nodeCount} 个节点)：${res.result.error}`
+          t("proxies.syncFallback", {
+            count: res.result.nodeCount,
+            error: res.result.error ?? "",
+          })
         );
       } else {
-        notify("error", `拉取失败：${res.result.error || "未知错误"}`);
+        notify(
+          "error",
+          t("proxies.syncError", { error: res.result.error || t("common.unknownError") })
+        );
       }
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "同步失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.syncFailed"));
     } finally {
       setSyncingId(null);
     }
@@ -256,11 +287,17 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       const res = await api.proxies.syncAll();
       notify(
         "success",
-        `已同步 ${res.total} 个源：成功 ${res.succeeded}，兜底 ${res.fallback}，失败 ${res.failed}，共整合 ${res.totalNodes} 个节点`
+        t("proxies.syncAllSuccess", {
+          total: res.total,
+          succeeded: res.succeeded,
+          fallback: res.fallback,
+          failed: res.failed,
+          totalNodes: res.totalNodes,
+        })
       );
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "全部同步失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.syncAllFailed"));
     } finally {
       setSyncingAll(false);
     }
@@ -271,17 +308,17 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       await api.proxies.update(item.id, { enabled: !item.enabled });
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "切换状态失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.toggleFailed"));
     }
   }
 
   async function runDelete(id: string) {
     try {
       await api.proxies.delete(id);
-      notify("success", "已删除节点源");
+      notify("success", t("proxies.deleted"));
       await load();
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "删除失败");
+      notify("error", err instanceof Error ? err.message : t("proxies.deleteFailed"));
     }
   }
 
@@ -306,18 +343,18 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-            节点与订阅源
+            {t("proxies.title")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            拉取多个机场订阅与自建节点，自动去重整合并存入 KV，统一写入 Clash{" "}
+            {t("proxies.subtitleBefore")}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
               proxies
-            </code>{" "}
-            /{" "}
+            </code>
+            {t("proxies.subtitleMid")}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
               proxy-groups
-            </code>{" "}
-            与 ShadowRocket / Surge / Loon / sing-box 等多端订阅。
+            </code>
+            {t("proxies.subtitleAfter")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -326,11 +363,11 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
             onClick={() => setShowAddForm((v) => !v)}
           >
             {showAddForm ? <X /> : <Plus />}
-            {showAddForm ? "收起添加表单" : "添加节点源"}
+            {showAddForm ? t("proxies.collapseForm") : t("proxies.addSource")}
           </Button>
           <Button onClick={handleSyncAll} disabled={syncingAll || items.length === 0}>
             <RefreshCw className={syncingAll ? "animate-spin" : ""} />
-            {syncingAll ? "拉取整合中..." : "一键拉取全部订阅节点"}
+            {syncingAll ? t("proxies.syncingAll") : t("proxies.syncAll")}
           </Button>
         </div>
       </div>
@@ -339,10 +376,8 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       {showAddForm && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm">添加新的节点源</CardTitle>
-            <CardDescription>
-              所有订阅链接与自建节点 URI 均通过 Web Crypto AES-GCM 加密落库
-            </CardDescription>
+            <CardTitle className="text-sm">{t("proxies.addTitle")}</CardTitle>
+            <CardDescription>{t("proxies.addDesc")}</CardDescription>
             <CardAction>
               <div className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
                 <button
@@ -359,7 +394,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   )}
                 >
                   <Link2 className="size-3.5" />
-                  机场订阅 URL
+                  {t("proxies.kindSubscription")}
                 </button>
                 <button
                   type="button"
@@ -372,7 +407,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   )}
                 >
                   <Server className="size-3.5" />
-                  自建静态节点
+                  {t("proxies.kindStatic")}
                 </button>
               </div>
             </CardAction>
@@ -386,12 +421,16 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                     htmlFor="px-name"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    名称
+                    {t("proxies.nameLabel")}
                   </label>
                   <Input
                     id="px-name"
                     required
-                    placeholder={kind === "subscription" ? "如 主力机场" : "如 自建美国住宅 AI 节点"}
+                    placeholder={
+                      kind === "subscription"
+                        ? t("proxies.namePlaceholderSub")
+                        : t("proxies.namePlaceholderStatic")
+                    }
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
@@ -402,11 +441,11 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                     htmlFor="px-prefix"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    节点名前缀（区分多机场，可选）
+                    {t("proxies.prefixLabel")}
                   </label>
                   <Input
                     id="px-prefix"
-                    placeholder="如 [A] 或 [自建] "
+                    placeholder={t("proxies.prefixPlaceholder")}
                     value={prefix}
                     onChange={(e) => setPrefix(e.target.value)}
                   />
@@ -419,8 +458,8 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   className="block text-xs font-medium text-muted-foreground"
                 >
                   {kind === "subscription"
-                    ? "机场订阅链接（自动兼容 Clash YAML、Base64 节点订阅与明文 URI）"
-                    : "粘贴节点链接（每行一条 vless:// / vmess:// / trojan:// / ss:// / hysteria2:// / tuic://）或 Clash YAML"}
+                    ? t("proxies.payloadLabelSub")
+                    : t("proxies.payloadLabelStatic")}
                 </label>
                 <Textarea
                   id="px-payload"
@@ -428,8 +467,8 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   rows={kind === "subscription" ? 2 : 5}
                   placeholder={
                     kind === "subscription"
-                      ? "https://sub.example.com/api/v1/client/subscribe?token=..."
-                      : "vless://uuid@example.com:443?security=reality&sni=www.apple.com&fp=chrome#US-AI-Clean"
+                      ? t("proxies.payloadPlaceholderSub")
+                      : t("proxies.payloadPlaceholderStatic")
                   }
                   value={payload}
                   onChange={(e) => setPayload(e.target.value)}
@@ -443,7 +482,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   onClick={() => setShowAdvancedAdd((v) => !v)}
                   className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
-                  <span>高级选项（过滤正则、更新周期 / 链式代理 dialer-proxy）</span>
+                  <span>{t("proxies.advancedOptions")}</span>
                   {showAdvancedAdd ? (
                     <ChevronDown className="size-3.5" />
                   ) : (
@@ -457,14 +496,14 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                         htmlFor="px-exclude"
                         className="block text-xs font-medium text-muted-foreground"
                       >
-                        过滤无效节点正则（可选）
+                        {t("proxies.excludeLabel")}
                       </label>
                       <Input
                         id="px-exclude"
                         placeholder={
                           kind === "subscription"
-                            ? "(?i)过期|剩余|官网|流量"
-                            : "留空则不过滤"
+                            ? t("proxies.excludePlaceholderSub")
+                            : t("proxies.excludePlaceholderStatic")
                         }
                         value={excludePattern}
                         onChange={(e) => setExcludePattern(e.target.value)}
@@ -478,7 +517,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                           htmlFor="px-interval"
                           className="block text-xs font-medium text-muted-foreground"
                         >
-                          Provider 更新周期（秒）
+                          {t("proxies.intervalLabel")}
                         </label>
                         <Input
                           id="px-interval"
@@ -494,11 +533,11 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                           htmlFor="px-dialer"
                           className="block text-xs font-medium text-muted-foreground"
                         >
-                          前置中转 dialer-proxy（可选）
+                          {t("proxies.dialerLabel")}
                         </label>
                         <Input
                           id="px-dialer"
-                          placeholder="如 HK 或 Auto"
+                          placeholder={t("proxies.dialerPlaceholder")}
                           value={dialerProxy}
                           onChange={(e) => setDialerProxy(e.target.value)}
                         />
@@ -512,7 +551,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                 <Alert variant="success">
                   <CheckCircle2 />
                   <AlertTitle className="text-xs">
-                    解析预览（共 {previewNodes.length} 个节点）
+                    {t("proxies.previewTitle", { count: previewNodes.length })}
                   </AlertTitle>
                   <AlertDescription className="mt-2 flex flex-wrap gap-1.5">
                     {previewNodes.map((n, idx) => (
@@ -527,16 +566,16 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="submit" loading={submitting}>
                   <Plus />
-                  加密保存并拉取节点
+                  {t("proxies.saveAndFetch")}
                 </Button>
                 {kind === "static" && (
                   <Button type="button" variant="outline" onClick={handleTestParse}>
-                    测试解析节点
+                    {t("proxies.testParse")}
                   </Button>
                 )}
                 <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
                   <KeyRound className="size-3.5" />
-                  Web Crypto AES-GCM 加密存储
+                  {t("proxies.aesStorageHint")}
                 </span>
               </div>
             </form>
@@ -548,7 +587,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            已配置的节点源 ({items.length})
+            {t("proxies.configuredTitle", { count: items.length })}
           </h3>
         </div>
 
@@ -557,15 +596,17 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
             <EmptyMedia>
               <Server className="size-5" />
             </EmptyMedia>
-            <EmptyTitle>尚未添加任何节点源</EmptyTitle>
-            <EmptyDescription>
-              添加机场订阅链接或自建静态节点后，系统会自动拉取并去重汇总到下方整合节点池。
-            </EmptyDescription>
+            <EmptyTitle>{t("proxies.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("proxies.emptyDesc")}</EmptyDescription>
           </Empty>
         ) : (
           <div className="space-y-3">
             {items.map((item) => {
               const expanded = expandedSourceId === item.id;
+              const summaryText =
+                item.kind === "static" && !item.summary.startsWith("(")
+                  ? t("proxies.staticNodesSummary", { count: item.nodeCount })
+                  : item.summary;
               return (
                 <Card key={item.id}>
                   <CardPanel className="space-y-3 p-4">
@@ -574,7 +615,9 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-semibold text-foreground">{item.name}</span>
                           <Badge variant={item.kind === "subscription" ? "outline" : "info"}>
-                            {item.kind === "subscription" ? "机场订阅" : "静态节点"}
+                            {item.kind === "subscription"
+                              ? t("proxies.badgeSub")
+                              : t("proxies.badgeStatic")}
                           </Badge>
                           <Badge
                             variant={
@@ -587,28 +630,40 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                                     : "secondary"
                             }
                           >
-                            {item.nodeCount} 个节点
+                            {t("proxies.badgeNodes", { count: item.nodeCount })}
                           </Badge>
-                          {item.prefix && <Badge variant="secondary">前缀: {item.prefix}</Badge>}
-                          {item.dialerProxy && (
-                            <Badge variant="warning">中转: {item.dialerProxy}</Badge>
+                          {item.prefix && (
+                            <Badge variant="secondary">
+                              {t("proxies.badgePrefix", { prefix: item.prefix })}
+                            </Badge>
                           )}
-                          {!item.enabled && <Badge variant="secondary">已停用</Badge>}
+                          {item.dialerProxy && (
+                            <Badge variant="warning">
+                              {t("proxies.badgeRelay", { dialer: item.dialerProxy })}
+                            </Badge>
+                          )}
+                          {!item.enabled && (
+                            <Badge variant="secondary">{t("common.disabled")}</Badge>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                          <span className="font-mono">{item.summary}</span>
+                          <span className="font-mono">{summaryText}</span>
                           {item.lastSyncedAt && (
-                            <span>上次同步：{new Date(item.lastSyncedAt).toLocaleString()}</span>
+                            <span>
+                              {t("proxies.lastSynced", {
+                                time: new Date(item.lastSyncedAt).toLocaleString(locale),
+                              })}
+                            </span>
                           )}
                         </div>
 
-                        {item.userinfo && <TrafficBar info={item.userinfo} />}
+                        {item.userinfo && <TrafficBar info={item.userinfo} t={t} locale={locale} />}
 
                         {item.lastSyncError && (
                           <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-destructive-foreground">
                             <AlertCircle className="size-3.5 shrink-0" />
-                            <span>同步提示：{item.lastSyncError}</span>
+                            <span>{t("proxies.syncHint", { error: item.lastSyncError })}</span>
                           </div>
                         )}
                       </div>
@@ -621,7 +676,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                           disabled={syncingId === item.id}
                         >
                           <RefreshCw className={syncingId === item.id ? "animate-spin" : ""} />
-                          拉取节点
+                          {t("proxies.syncNodes")}
                         </Button>
                         {item.parsedNodes.length > 0 && (
                           <Button
@@ -630,7 +685,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                             onClick={() => setExpandedSourceId(expanded ? null : item.id)}
                           >
                             {expanded ? <ChevronDown /> : <ChevronRight />}
-                            查看节点
+                            {t("proxies.viewNodes")}
                           </Button>
                         )}
                         <Button
@@ -639,16 +694,16 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                           onClick={() => setEditingSource(item)}
                         >
                           <Pencil />
-                          编辑
+                          {t("common.edit")}
                         </Button>
                         <Button size="xs" variant="ghost" onClick={() => handleToggle(item)}>
-                          {item.enabled ? "停用" : "启用"}
+                          {item.enabled ? t("common.disable") : t("common.enable")}
                         </Button>
                         <Button
                           size="icon-xs"
                           variant="destructive-outline"
                           onClick={() => setDeleteTarget(item)}
-                          aria-label="删除节点源"
+                          aria-label={t("proxies.deleteSourceAria")}
                         >
                           <Trash2 />
                         </Button>
@@ -686,22 +741,24 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
           <div className="flex flex-wrap items-center gap-2">
             <Layers className="size-4 text-muted-foreground" />
             <FrameTitle id="unified-node-pool-title">
-              整合节点池（共 {pool?.totalCount ?? 0} 个去重可用节点）
+              {t("proxies.poolTitle", { count: pool?.totalCount ?? 0 })}
             </FrameTitle>
             {pool?.mergedUserinfo && (
-              <Badge variant="success">{formatUserinfo(pool.mergedUserinfo)}</Badge>
+              <Badge variant="success">{formatUserinfo(pool.mergedUserinfo, t, locale)}</Badge>
             )}
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Select
-              aria-label="按订阅源筛选"
+              aria-label={t("proxies.filterSourceAria")}
               size="sm"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
               className="w-auto min-w-0 max-w-full"
             >
-              <option value="all">全部来源 ({pool?.sources.length ?? 0})</option>
+              <option value="all">
+                {t("proxies.allSources", { count: pool?.sources.length ?? 0 })}
+              </option>
               {(pool?.sources ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} ({s.nodeCount})
@@ -710,13 +767,13 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
             </Select>
 
             <Select
-              aria-label="按协议筛选"
+              aria-label={t("proxies.filterProtoAria")}
               size="sm"
               value={protoFilter}
               onChange={(e) => setProtoFilter(e.target.value)}
               className="w-auto min-w-0 font-mono"
             >
-              <option value="all">全部协议</option>
+              <option value="all">{t("proxies.allProtocols")}</option>
               {allProtocols.map((p) => (
                 <option key={p} value={p}>
                   {p.toUpperCase()}
@@ -729,7 +786,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               <Input
                 type="search"
                 size="sm"
-                placeholder="搜索节点名/地址..."
+                placeholder={t("proxies.searchPlaceholder")}
                 value={nodeSearch}
                 onChange={(e) => setNodeSearch(e.target.value)}
                 className="pl-8"
@@ -741,7 +798,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
         <FramePanel className="overflow-hidden p-0">
           {filteredPoolNodes.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
-              暂无可展示的整合节点。请先添加订阅源并点击「拉取节点」，所有启用的订阅节点将在此自动去重合并。
+              {t("proxies.emptyPool")}
             </div>
           ) : (
             <div
@@ -753,10 +810,10 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               <Table className="pr-responsive-table">
                 <TableHeader className="bg-muted/90 backdrop-blur-xs">
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>最终节点名（去重后）</TableHead>
-                    <TableHead>协议</TableHead>
-                    <TableHead>来源</TableHead>
-                    <TableHead>服务器地址</TableHead>
+                    <TableHead>{t("proxies.colFinalName")}</TableHead>
+                    <TableHead>{t("proxies.colProto")}</TableHead>
+                    <TableHead>{t("proxies.colSource")}</TableHead>
+                    <TableHead>{t("proxies.colAddress")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -806,10 +863,10 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="删除节点源？"
-        description={`确认删除节点源「${deleteTarget?.name ?? ""}」及其 KV 节点缓存吗？此操作无法恢复。`}
-        cancelLabel="取消"
-        confirmLabel="确认删除"
+        title={t("proxies.deleteTitle")}
+        description={t("proxies.deleteDesc", { name: deleteTarget?.name ?? "" })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("proxies.deleteConfirm")}
         variant="destructive"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={async () => {

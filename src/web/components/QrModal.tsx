@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, X } from "lucide-react";
 import type { TargetClient } from "@shared/types";
+import { useI18n, type TranslateFn } from "@web/i18n";
 import { cn } from "@web/lib/utils";
 import { Button } from "@web/components/ui/button";
 import { ClientIcon } from "@web/components/ClientIcon";
@@ -28,55 +29,57 @@ function buildClientDeepLink(
   client: TargetClient,
   mode: "config" | "nodes",
   url: string,
-  title: string
+  title: string,
+  t: TranslateFn
 ): { deepLink: string | null; label: string; hint?: string } {
   if (mode === "nodes") {
     return {
       deepLink: `sub://${toUtf8Base64Url(url)}?remarks=${encodeURIComponent(title)}`,
-      label: "ShadowRocket 节点订阅 (sub://)",
+      label: t("qr.nodesDeepLinkLabel"),
     };
   }
   switch (client) {
     case "shadowrocket":
       return {
         deepLink: `shadowrocket://config/add/${encodeURIComponent(url)}`,
-        label: "ShadowRocket 一键导入",
+        label: t("qr.shadowrocketDeepLinkLabel"),
       };
     case "surge":
       return {
         deepLink: `surge:///install-config?url=${encodeURIComponent(url)}`,
-        label: "Surge 一键导入",
+        label: t("qr.surgeDeepLinkLabel"),
       };
     case "loon":
       return {
         deepLink: `loon://import?sub=${encodeURIComponent(url)}`,
-        label: "Loon 一键导入",
+        label: t("qr.loonDeepLinkLabel"),
       };
     case "singbox":
       return {
         deepLink: `sing-box://import-remote-profile?url=${encodeURIComponent(url)}#${encodeURIComponent(title)}`,
-        label: "sing-box 一键导入",
+        label: t("qr.singboxDeepLinkLabel"),
       };
     case "quantumultx":
       return {
         deepLink: null,
-        label: "配置文件链接",
-        hint: "请在 Quantumult X → 设置 → 配置文件 → 下载 中粘贴或扫码导入此链接。",
+        label: t("qr.qxLinkLabel"),
+        hint: t("qr.qxHint"),
       };
     case "clash":
     case "openclash":
       return {
         deepLink: `clash://install-config?url=${encodeURIComponent(url)}`,
-        label: "Clash 一键导入",
+        label: t("qr.clashDeepLinkLabel"),
       };
   }
 }
 
 export function QrModal({ open, title, url, client, mode = "config", onClose }: QrModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [qrDataUrl, setQrDataUrl] = useState("");
-  const meta = buildClientDeepLink(client, mode, url, title);
+  const meta = buildClientDeepLink(client, mode, url, title, t);
   const defaultUseDeepLink = Boolean(meta.deepLink) && client !== "quantumultx";
   const [useDeepLink, setUseDeepLink] = useState(defaultUseDeepLink);
   const [copied, setCopied] = useState(false);
@@ -161,14 +164,14 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
         <div className="flex min-w-0 items-center gap-2">
           <ClientIcon client={client} className="size-4" />
           <h2 id={titleId} className="truncate font-heading text-sm font-semibold text-foreground">
-            扫码导入 — {title}
+            {t("qr.title", { title })}
           </h2>
         </div>
         <Button
           variant="ghost"
           size="icon-xs"
           onClick={() => dialogRef.current?.close()}
-          aria-label="关闭弹窗"
+          aria-label={t("common.closeDialog")}
         >
           <X className="size-4" />
         </Button>
@@ -199,7 +202,7 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              原始 URL
+              {t("qr.rawUrl")}
             </button>
           </div>
         ) : (
@@ -212,10 +215,10 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
 
         <div className="overflow-hidden rounded-xl border border-border bg-white p-3 shadow-xs">
           {qrDataUrl ? (
-            <img src={qrDataUrl} alt={`${title} 订阅二维码`} width={224} height={224} />
+            <img src={qrDataUrl} alt={t("qr.alt", { title })} width={224} height={224} />
           ) : (
             <div className="flex size-56 items-center justify-center text-xs text-neutral-500">
-              生成二维码中...
+              {t("qr.generating")}
             </div>
           )}
         </div>
@@ -229,10 +232,10 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
         <div className="flex w-full gap-2">
           <Button onClick={handleCopy} className="flex-1">
             {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-            {copied ? "已复制" : "复制链接"}
+            {copied ? t("common.copied") : t("qr.copyUrl")}
           </Button>
           <Button variant="outline" onClick={() => dialogRef.current?.close()}>
-            关闭
+            {t("common.close")}
           </Button>
         </div>
       </div>

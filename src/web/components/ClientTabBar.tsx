@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { TargetClient } from "@shared/types";
+import { useI18n } from "@web/i18n";
 import { CLIENT_OPTIONS } from "@web/lib/profileUrls";
 import { cn } from "@web/lib/utils";
 import { ClientIcon } from "@web/components/ClientIcon";
@@ -20,10 +21,11 @@ interface ClientTabBarProps {
 export function ClientTabBar({
   value,
   onChange,
-  ariaLabel = "选择客户端",
+  ariaLabel,
   compact = false,
   className,
 }: ClientTabBarProps) {
+  const { t } = useI18n();
   const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -90,7 +92,7 @@ export function ClientTabBar({
     <div
       ref={listRef}
       role="tablist"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t("clients.tabBarAria")}
       className={cn(
         "pr-client-tablist no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1",
         className

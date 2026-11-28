@@ -45,7 +45,7 @@ authRoutes.post("/login", async (c) => {
 
   if (Number.isFinite(attempts) && attempts >= MAX_FAILED_ATTEMPTS) {
     return c.json(
-      { error: "尝试次数过多，请 15 分钟后再试" },
+      { error: "Too many failed login attempts. Try again in 15 minutes." },
       429,
       { "Retry-After": String(RATE_LIMIT_WINDOW_SECONDS) }
     );
@@ -54,14 +54,14 @@ authRoutes.post("/login", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = LoginSchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: "请输入管理员密码" }, 400);
+    return c.json({ error: "Please enter the admin password" }, 400);
   }
 
   if (!isAuthConfigured(c.env)) {
     return c.json(
       {
         error:
-          "服务未完整配置安全密钥（需要 ADMIN_PASSWORD、SESSION_SECRET >= 16 位、ENCRYPTION_KEY >= 16 位）",
+          "Security secrets are incomplete (requires ADMIN_PASSWORD, SESSION_SECRET >= 16 chars, ENCRYPTION_KEY >= 16 chars)",
       },
       500
     );
@@ -73,7 +73,7 @@ authRoutes.post("/login", async (c) => {
     await c.env.RULE_CACHE.put(rateKey, String(nextAttempts), {
       expirationTtl: RATE_LIMIT_WINDOW_SECONDS,
     });
-    return c.json({ error: "密码错误" }, 401);
+    return c.json({ error: "Incorrect password" }, 401);
   }
 
   await c.env.RULE_CACHE.delete(rateKey);

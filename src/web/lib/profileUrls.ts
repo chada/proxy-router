@@ -1,10 +1,12 @@
 import type { TargetClient } from "@shared/types";
+import type { TranslationKey } from "@web/i18n";
 
 export interface ClientOptionMeta {
   id: TargetClient;
   label: string;
   shortLabel: string;
   desc: string;
+  descKey: TranslationKey;
   ext: string;
 }
 
@@ -13,14 +15,16 @@ export const CLIENT_OPTIONS: ClientOptionMeta[] = [
     id: "clash",
     label: "Clash / Mihomo",
     shortLabel: "Clash",
-    desc: "桌面端 (.yaml)",
+    desc: "Desktop (.yaml)",
+    descKey: "clients.clash.desc",
     ext: "clash.yaml",
   },
   {
     id: "openclash",
     label: "OpenClash",
     shortLabel: "OpenClash",
-    desc: "OpenWrt 路由器 (.yaml)",
+    desc: "OpenWrt Router (.yaml)",
+    descKey: "clients.openclash.desc",
     ext: "openclash.yaml",
   },
   {
@@ -28,6 +32,7 @@ export const CLIENT_OPTIONS: ClientOptionMeta[] = [
     label: "ShadowRocket",
     shortLabel: "ShadowRocket",
     desc: "iOS / macOS (.conf)",
+    descKey: "clients.shadowrocket.desc",
     ext: "shadowrocket.conf",
   },
   {
@@ -35,6 +40,7 @@ export const CLIENT_OPTIONS: ClientOptionMeta[] = [
     label: "Surge",
     shortLabel: "Surge",
     desc: "iOS / macOS (.conf)",
+    descKey: "clients.surge.desc",
     ext: "surge.conf",
   },
   {
@@ -42,6 +48,7 @@ export const CLIENT_OPTIONS: ClientOptionMeta[] = [
     label: "Loon",
     shortLabel: "Loon",
     desc: "iOS / macOS (.conf)",
+    descKey: "clients.loon.desc",
     ext: "loon.conf",
   },
   {
@@ -49,13 +56,15 @@ export const CLIENT_OPTIONS: ClientOptionMeta[] = [
     label: "Quantumult X",
     shortLabel: "QuanX",
     desc: "iOS / macOS (.conf)",
+    descKey: "clients.quantumultx.desc",
     ext: "qx.conf",
   },
   {
     id: "singbox",
     label: "sing-box",
     shortLabel: "sing-box",
-    desc: "全平台 JSON (.json)",
+    desc: "Cross-platform JSON (.json)",
+    descKey: "clients.singbox.desc",
     ext: "sing-box.json",
   },
 ];
