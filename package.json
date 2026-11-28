@@ -2,6 +2,13 @@
   "name": "proxy-router",
   "version": "0.1.0",
   "private": true,
+  "description": "Cloudflare Workers full-stack proxy config generator and routing rule hub",
+  "license": "MIT",
+  "homepage": "https://github.com/chada/proxy-router#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chada/proxy-router.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

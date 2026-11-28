@@ -2,9 +2,24 @@
 
 基于 **Cloudflare Workers（全栈单部署）+ D1 + KV + Hono + React** 的代理配置生成与分流规则管理服务，参考 [VPSDance/ai-proxy-rules](https://github.com/VPSDance/ai-proxy-rules) 的声明式多源聚合与补丁架构，支持 **Clash / Mihomo、OpenClash、ShadowRocket、Surge、Loon、Quantumult X 与 sing-box** 全端统一编排与订阅下发。
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/proxy-router)
 
-> **提示**：使用上方 **Deploy to Cloudflare** 按钮需确保仓库处于 **Public** 可见状态；Cloudflare 将自动创建 D1 数据库与 KV 命名空间并执行构建部署。
+---
+
+## 界面预览
+
+### 系统总览（浅色主题）
+![系统总览](docs/screenshots/dashboard.png)
+
+### 全端配置方案编排（深色主题）
+![配置方案编排](docs/screenshots/profiles.png)
+
+### 在线预览与规则命中调试器
+![在线预览与调试](docs/screenshots/inspector.png)
 
 ---
 
@@ -63,8 +78,8 @@
 
 ### 方式一：一键部署（Deploy to Cloudflare）
 
-1. 确保仓库处于公开状态后，点击页面顶部的 **Deploy to Cloudflare** 按钮。
-2. Cloudflare Workers Builds 会自动创建并绑定 D1 数据库（`DB`）与 KV 命名空间（`RULE_CACHE`），并在构建部署阶段自动执行远程 D1 迁移（`scripts/deploy.mjs` 在 `WORKERS_CI=1` 环境下自动执行 `migrate-remote`）。
+1. 点击页面顶部的 **Deploy to Cloudflare** 按钮。
+2. Cloudflare Workers Builds 会自动创建并绑定 D1 数据库（`DB`）与 KV 命名空间（`RULE_CACHE`），并在构建部署阶段自动执行远程 D1 迁移（[`scripts/deploy.mjs`](scripts/deploy.mjs) 在 `WORKERS_CI=1` 环境下自动执行 `migrate-remote`）。
 3. 部署完成后，进入 Cloudflare Dashboard → **Workers & Pages → 你的 Worker → Settings → Variables and Secrets**，添加以下 **3 个必填 Secret**（均为加密 Secret 类型）：
    - `ADMIN_PASSWORD`：管理后台登录密码
    - `ENCRYPTION_KEY`：随机字符串（至少 16 位，推荐 32+ 位），用于 AES-256-GCM 加密存储节点与缓存
@@ -73,7 +88,7 @@
 
 ### 方式二：本地 CLI / CI 变量化部署
 
-项目默认通过 [`scripts/deploy.mjs`](scripts/deploy.mjs) 读取变量并在构建阶段注入 `dist/proxy_router/wrangler.json`，避免将个人域名和资源 ID 硬编码进 [`wrangler.jsonc`](wrangler.jsonc)。
+项目通过 [`scripts/deploy.mjs`](scripts/deploy.mjs) 读取变量并在构建阶段注入 `dist/proxy_router/wrangler.json`，避免将个人域名和资源 ID 硬编码进 [`wrangler.jsonc`](wrangler.jsonc)。
 
 1. 安装依赖并创建 D1 数据库与 KV 命名空间：
    ```bash
@@ -151,7 +166,7 @@
    ```bash
    pnpm run dev
    ```
-   打开浏览器访问控制台，使用 `.dev.vars` 中的 `ADMIN_PASSWORD` 登录，在总览页点击「一键导入预设」即可初始化内置规则集与全端起步配置方案。
+   打开浏览器访问控制台，使用 `.dev.vars` 中的 `ADMIN_PASSWORD` 登录，在总览页点击「一键导入 AI 预设」即可初始化内置规则集与全端起步配置方案。
 
 ### 常用命令
 
@@ -166,3 +181,19 @@
 | `pnpm run typecheck` | 运行全项目 TypeScript 类型检查 |
 | `pnpm test` | 运行 Vitest 单元测试 |
 | `pnpm run cf-typegen` | 根据 `wrangler.jsonc` 重新生成 `worker-configuration.d.ts` |
+
+---
+
+## 参与贡献
+
+欢迎提交 Issue 与 Pull Request 改进本项目！
+
+- 贡献流程、目录结构、提交规范与提交前检查清单请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 提交 Bug 或功能建议可使用项目内置的 [GitHub Issue 模板](.github/ISSUE_TEMPLATE/config.yml)。
+- 如发现安全漏洞，请勿公开创建 Issue，请参阅 [SECURITY.md](SECURITY.md) 通过 GitHub Security Advisories 私密报告。
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

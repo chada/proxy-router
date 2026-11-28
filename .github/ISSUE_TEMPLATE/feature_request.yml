@@ -1,0 +1,36 @@
+name: 功能建议（Feature Request）
+description: 提议新的客户端支持、规则格式、编译器增强或管理后台功能
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 描述你希望解决的问题或当前流程中缺少的能力。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方案
+      description: 描述你希望如何交互、配置字段或输出配置格式。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - 通用多端编译 / Profile 编排
+        - 规则中心 / 规则集解析
+        - 节点解析 / 链式代理
+        - 特定客户端编译器
+        - 管理后台 UI / 调试器
+        - 部署 / 文档
+        - 其他
+  - type: textarea
+    id: context
+    attributes:
+      label: 参考资料或补充说明
+      description: 可附上对应客户端官方文档链接或脱敏后的配置示例。

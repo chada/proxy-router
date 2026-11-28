@@ -1,0 +1,63 @@
+name: Bug 反馈（Bug Report）
+description: 报告配置编译异常、规则解析问题、管理后台错误或部署问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量提供清晰且脱敏的信息，以便我们快速定位。
+        **切勿在公开 Issue 中粘贴你的真实机场订阅链接、节点密码、管理员密码或任何密钥。**
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么错误，以及实际表现。
+      placeholder: 例如：生成 Surge 配置时，包含特定参数的节点被跳过或策略组格式有误...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 请列出最小复现步骤。
+      placeholder: |
+        1. 在配置方案中选择目标客户端为 ...
+        2. 添加如下脱敏后的示例规则 / 节点 ...
+        3. 点击预览或请求 `/sub/:token/...` 时出现异常
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 描述你期望的正确结果。
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: 涉及客户端 / 模块
+      options:
+        - Clash / Mihomo
+        - OpenClash
+        - ShadowRocket
+        - Surge
+        - Loon
+        - Quantumult X
+        - sing-box
+        - 规则中心 / 解析器
+        - 管理后台 UI
+        - 部署 / Workers / D1 / KV
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境与日志（请务必脱敏）
+      description: 请注明部署方式（Deploy to Cloudflare / 本地开发 / Wrangler CLI）、客户端版本以及脱敏后的报错日志。
+      placeholder: |
+        - 部署方式：Cloudflare Workers
+        - 客户端版本：Surge iOS 5.x
+        - 脱敏日志 / 配置片段：...
