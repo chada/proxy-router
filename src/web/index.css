@@ -164,3 +164,211 @@ dialog[open] {
 .pr-field:is(:user-invalid, [aria-invalid="true"]) {
   border-color: var(--destructive);
 }
+
+/* Hide horizontal scrollbar on compact scrollable tab strips */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Toast region with native popover="manual" + discrete top-layer transition */
+.pr-toast-region {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+  max-width: calc(100vw - 2rem);
+  opacity: 0;
+  transform: translateY(0.5rem);
+  transition: opacity 0.2s ease, transform 0.2s ease, overlay 0.2s, display 0.2s;
+  transition-behavior: allow-discrete;
+}
+
+.pr-toast-region:is(:popover-open, .\:popover-open) {
+  display: flex;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .pr-toast-region:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@supports not selector(:popover-open) {
+  .pr-toast-region {
+    position: fixed;
+    inset: auto 1rem 1rem auto;
+    z-index: 50;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-toast-region {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Registered custom properties for scroll-driven tablist edge fades (top-level per CSS spec) */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.pr-client-tablist {
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 2.25rem;
+  --fade-size: 2.25rem;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+    linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+  animation: pr-reveal-fade-start linear both, pr-hide-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+}
+
+@keyframes pr-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes pr-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+@supports not (animation-timeline: scroll()) {
+  .pr-client-tablist {
+    transition: --fade-start 0.2s, --fade-end 0.2s;
+  }
+  .pr-client-tablist.more-start {
+    --fade-start: var(--fade-size);
+  }
+  .pr-client-tablist.more-end {
+    --fade-end: var(--fade-size);
+  }
+}
+
+.pr-client-tab {
+  scroll-snap-align: start;
+}
+
+.pr-client-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem 0.125rem;
+  border-block-end: 2px solid currentColor;
+  border-radius: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-client-tablist {
+    transition: none;
+  }
+}
+
+/* Container-query responsive stacked layout for Unified Node Pool table */
+.pr-responsive-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
+}
+
+.pr-responsive-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-2: "协议";
+  --label-3: "来源";
+  --label-4: "服务器地址";
+}
+
+.pr-responsive-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+@container (width < 560px) {
+  .pr-responsive-table,
+  .pr-responsive-table thead,
+  .pr-responsive-table tbody,
+  .pr-responsive-table tr,
+  .pr-responsive-table th,
+  .pr-responsive-table td {
+    display: block;
+  }
+
+  .pr-responsive-table thead {
+    display: none;
+  }
+
+  .pr-responsive-table tbody {
+    display: grid;
+    gap: 0.625rem;
+    padding: 0.625rem;
+  }
+
+  .pr-responsive-table tbody tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--card);
+  }
+
+  .pr-responsive-table tbody th[scope="row"] {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--muted);
+    padding: 0.5rem 0.75rem;
+    font-weight: 600;
+    text-align: left;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .pr-responsive-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+  }
+
+  .pr-responsive-table tbody td:nth-child(2)::before {
+    content: var(--label-2) ": ";
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    flex-shrink: 0;
+  }
+  .pr-responsive-table tbody td:nth-child(3)::before {
+    content: var(--label-3) ": ";
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    flex-shrink: 0;
+  }
+  .pr-responsive-table tbody td:nth-child(4)::before {
+    content: var(--label-4) ": ";
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    flex-shrink: 0;
+  }
+}

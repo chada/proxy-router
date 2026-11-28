@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Database,
   FileCode2,
@@ -8,46 +8,172 @@ import {
   ShieldCheck,
   Sliders,
 } from "lucide-react";
+import { TARGET_CLIENTS, type TargetClient } from "@shared/types";
 import { api, type AuthState } from "@web/lib/api";
+import { buildHashRoute, parseHashRoute, type TabKey } from "@web/lib/router";
 import { cn } from "@web/lib/utils";
 import { Button } from "@web/components/ui/button";
 import { Spinner } from "@web/components/ui/spinner";
 import { ThemeToggle } from "@web/components/ui/theme-toggle";
+import { ConfirmDialog } from "@web/components/ConfirmDialog";
 import { LoginScreen } from "@web/components/LoginScreen";
 import { ToastContainer, type ToastMessage } from "@web/components/Toast";
 import { DashboardPage } from "@web/pages/DashboardPage";
-import { RulesPage } from "@web/pages/RulesPage";
+import { RulesPage, type RulesPageTab } from "@web/pages/RulesPage";
 import { ProxiesPage } from "@web/pages/ProxiesPage";
 import { ProfilesPage } from "@web/pages/ProfilesPage";
 import { InspectorPage } from "@web/pages/InspectorPage";
 
-type TabKey = "dashboard" | "rules" | "proxies" | "profiles" | "inspector";
-
 const NAV_ITEMS: Array<{
   key: TabKey;
   label: string;
-  desc: string;
+  shortLabel: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { key: "dashboard", label: "总览", desc: "快速订阅、同步状态与系统指标", icon: LayoutDashboard },
-  { key: "rules", label: "规则中心", desc: "上游规则聚合、Patch 精修与缓存预览", icon: Database },
-  { key: "proxies", label: "节点与订阅", desc: "机场订阅拉取、自建节点与整合节点池", icon: Server },
-  { key: "profiles", label: "配置方案", desc: "多端策略组编排、分流顺序与编译参数", icon: Sliders },
-  { key: "inspector", label: "预览与调试", desc: "实时配置输出与规则命中测试器", icon: FileCode2 },
+  { key: "dashboard", label: "总览", shortLabel: "总览", icon: LayoutDashboard },
+  { key: "rules", label: "规则中心", shortLabel: "规则", icon: Database },
+  { key: "proxies", label: "节点与订阅", shortLabel: "节点", icon: Server },
+  { key: "profiles", label: "配置方案", shortLabel: "方案", icon: Sliders },
+  { key: "inspector", label: "预览与调试", shortLabel: "调试", icon: FileCode2 },
 ];
 
-export function App() {
-  const [auth, setAuth] = useState<AuthState | null>(null);
-  const [tab, setTab] = useState<TabKey>("dashboard");
-  const [inspectProfileId, setInspectProfileId] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+const MAX_VISIBLE_TOASTS = 3;
 
-  const notify = useCallback((type: "success" | "error", text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, type, text }]);
-    setTimeout(() => {
+function isValidRulesTab(val: string | undefined): val is RulesPageTab {
+  return val === "sources" || val === "patches" || val === "preview";
+}
+
+function isValidTargetClient(val: string | undefined): val is TargetClient {
+  return TARGET_CLIENTS.includes(val as TargetClient);
+}
+
+export function App() {
+  const initialRoute = parseHashRoute(window.location.hash);
+
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [tab, setTab] = useState<TabKey>(initialRoute.tab);
+  const [inspectProfileId, setInspectProfileId] = useState<string | null>(
+    initialRoute.params.profile ?? null
+  );
+  const [inspectClient, setInspectClient] = useState<TargetClient | null>(
+    isValidTargetClient(initialRoute.params.client) ? initialRoute.params.client : null
+  );
+  const [ruleSetTarget, setRuleSetTarget] = useState<{
+    slug: string;
+    tab?: RulesPageTab;
+  } | null>(
+    initialRoute.tab === "rules" && initialRoute.params.slug
+      ? {
+          slug: initialRoute.params.slug,
+          tab: isValidRulesTab(initialRoute.params.tab) ? initialRoute.params.tab : undefined,
+        }
+      : null
+  );
+  const [profilesDirty, setProfilesDirty] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{
+    tab: TabKey;
+    params?: Record<string, string | null | undefined>;
+  } | null>(null);
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toastAnnouncement, setToastAnnouncement] = useState("");
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+  const pausedToastsRef = useRef<Set<number>>(new Set());
+
+  const clearToastTimer = useCallback((id: number) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+  }, []);
+
+  const dismissToast = useCallback(
+    (id: number) => {
+      clearToastTimer(id);
+      pausedToastsRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    },
+    [clearToastTimer]
+  );
+
+  const scheduleToastDismiss = useCallback(
+    (id: number, durationMs: number) => {
+      clearToastTimer(id);
+      if (pausedToastsRef.current.has(id)) return;
+      const timerId = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        pausedToastsRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      toastTimersRef.current.set(id, timerId);
+    },
+    [clearToastTimer]
+  );
+
+  const pauseToast = useCallback(
+    (id: number) => {
+      pausedToastsRef.current.add(id);
+      clearToastTimer(id);
+    },
+    [clearToastTimer]
+  );
+
+  const resumeToast = useCallback(
+    (id: number) => {
+      if (!pausedToastsRef.current.has(id)) return;
+      pausedToastsRef.current.delete(id);
+      scheduleToastDismiss(id, 2200);
+    },
+    [scheduleToastDismiss]
+  );
+
+  const notify = useCallback(
+    (type: "success" | "error", text: string) => {
+      const durationMs = type === "error" ? 6000 : 3400;
+      const docWithAriaNotify = document as Document & {
+        ariaNotify?: (message: string) => void;
+      };
+      if (typeof docWithAriaNotify.ariaNotify === "function") {
+        docWithAriaNotify.ariaNotify(text);
+      } else {
+        setToastAnnouncement(text);
+      }
+
+      setToasts((prev) => {
+        const duplicate = prev.find((t) => t.type === type && t.text === text);
+        if (duplicate) {
+          scheduleToastDismiss(duplicate.id, durationMs);
+          const updated: ToastMessage = { ...duplicate, count: duplicate.count + 1 };
+          return [...prev.filter((t) => t.id !== duplicate.id), updated];
+        }
+
+        const id = Date.now() + Math.random();
+        const next = [...prev, { id, type, text, count: 1 }];
+        if (next.length > MAX_VISIBLE_TOASTS) {
+          const dropped = next.slice(0, next.length - MAX_VISIBLE_TOASTS);
+          for (const d of dropped) {
+            clearToastTimer(d.id);
+            pausedToastsRef.current.delete(d.id);
+          }
+          scheduleToastDismiss(id, durationMs);
+          return next.slice(next.length - MAX_VISIBLE_TOASTS);
+        }
+        scheduleToastDismiss(id, durationMs);
+        return next;
+      });
+    },
+    [clearToastTimer, scheduleToastDismiss]
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const t of timers.values()) {
+        window.clearTimeout(t);
+      }
+      timers.clear();
+    };
   }, []);
 
   const checkAuth = useCallback(async () => {
@@ -62,6 +188,93 @@ export function App() {
   useEffect(() => {
     void checkAuth();
   }, [checkAuth]);
+
+  const commitNavigation = useCallback(
+    (
+      nextTab: TabKey,
+      params?: Record<string, string | null | undefined>,
+      options?: { replace?: boolean }
+    ) => {
+      if (nextTab === "rules" && params?.slug) {
+        setRuleSetTarget({
+          slug: params.slug,
+          tab: isValidRulesTab(params.tab ?? undefined)
+            ? (params.tab as RulesPageTab)
+            : undefined,
+        });
+      }
+      if (nextTab === "inspector") {
+        if (params?.profile) setInspectProfileId(params.profile);
+        if (isValidTargetClient(params?.client ?? undefined)) {
+          setInspectClient(params!.client as TargetClient);
+        }
+      }
+      setTab(nextTab);
+
+      const targetHash = buildHashRoute(nextTab, params);
+      if (window.location.hash !== targetHash) {
+        if (options?.replace) {
+          window.history.replaceState(null, "", targetHash);
+        } else {
+          window.history.pushState(null, "", targetHash);
+        }
+      }
+    },
+    []
+  );
+
+  const requestSwitchTab = useCallback(
+    (nextTab: TabKey, params?: Record<string, string | null | undefined>) => {
+      if (nextTab === tab && !params) return;
+      if (tab === "profiles" && nextTab !== "profiles" && profilesDirty) {
+        setPendingNav({ tab: nextTab, params });
+        return;
+      }
+      commitNavigation(nextTab, params);
+    },
+    [commitNavigation, profilesDirty, tab]
+  );
+
+  // Sync browser back/forward and initial canonical hash
+  useEffect(() => {
+    if (!window.location.hash) {
+      window.history.replaceState(null, "", buildHashRoute(tab));
+    }
+
+    function onHashChange() {
+      const parsed = parseHashRoute(window.location.hash);
+      if (tab === "profiles" && parsed.tab !== "profiles" && profilesDirty) {
+        window.history.replaceState(null, "", buildHashRoute("profiles"));
+        setPendingNav({ tab: parsed.tab, params: parsed.params });
+        return;
+      }
+      commitNavigation(parsed.tab, parsed.params, { replace: true });
+    }
+
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [commitNavigation, profilesDirty, tab]);
+
+  const activeNav = NAV_ITEMS.find((item) => item.key === tab) ?? NAV_ITEMS[0];
+
+  useEffect(() => {
+    if (!auth) return;
+    document.title = auth.authenticated ? `${activeNav.label} — ${auth.appName}` : auth.appName;
+  }, [activeNav.label, auth]);
+
+  function handleInspectProfile(profileId: string, client?: TargetClient) {
+    requestSwitchTab("inspector", {
+      profile: profileId,
+      client: client ?? undefined,
+    });
+  }
+
+  function handleOpenRuleSet(slug: string, targetTab?: RulesPageTab) {
+    requestSwitchTab("rules", {
+      slug,
+      tab: targetTab ?? undefined,
+    });
+  }
 
   async function handleLogout() {
     await api.auth.logout();
@@ -87,13 +300,11 @@ export function App() {
     );
   }
 
-  const activeNav = NAV_ITEMS.find((item) => item.key === tab) ?? NAV_ITEMS[0];
-
   return (
-    <div className="flex min-h-svh w-full bg-background text-foreground">
-      {/* Desktop coss-ui Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
-        <div className="flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4">
+    <div className="flex min-h-dvh w-full bg-background text-foreground">
+      {/* Desktop Sidebar */}
+      <aside className="fixed inset-y-0 start-0 z-20 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+        <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4">
           <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground shadow-xs/5">
             <ShieldCheck className="size-4" />
           </div>
@@ -102,19 +313,22 @@ export function App() {
               {auth.appName}
             </div>
             <div className="truncate text-[11px] text-muted-foreground">
-              Clash · Shadowrocket
+              多端代理分流编排
             </div>
           </div>
         </div>
 
-        <nav aria-label="侧边导航" className="flex-1 space-y-1 p-2.5">
+        <nav
+          aria-label="侧边导航"
+          className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2.5"
+        >
           {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
             const active = tab === key;
             return (
               <button
                 key={key}
                 type="button"
-                onClick={() => setTab(key)}
+                onClick={() => requestSwitchTab(key)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
@@ -130,7 +344,7 @@ export function App() {
           })}
         </nav>
 
-        <div className="space-y-2.5 border-t border-sidebar-border p-3">
+        <div className="shrink-0 space-y-2.5 border-t border-sidebar-border p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">主题</span>
             <ThemeToggle />
@@ -148,60 +362,54 @@ export function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-xs/5 lg:hidden">
+      <div className="flex min-w-0 flex-1 flex-col lg:ps-60">
+        {/* Mobile & Tablet Header (< lg) */}
+        <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur-md lg:hidden">
+          <div className="flex h-12 items-center justify-between gap-2 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-xs/5">
                 <ShieldCheck className="size-4" />
               </div>
-              <div className="min-w-0">
-                <h1 className="truncate font-heading text-sm font-semibold text-foreground sm:text-base">
-                  {activeNav.label}
-                </h1>
-                <p className="hidden truncate text-xs text-muted-foreground sm:block">
-                  {activeNav.desc}
-                </p>
-              </div>
+              <span className="truncate font-heading text-sm font-semibold text-foreground">
+                {auth.appName}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <ThemeToggle className="lg:hidden" />
-              <ThemeToggle showLabels className="hidden lg:inline-flex" />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ThemeToggle />
               <Button
                 variant="outline"
                 size="icon-sm"
                 onClick={handleLogout}
                 aria-label="退出登录"
-                className="lg:hidden"
               >
                 <LogOut className="size-3.5" />
               </Button>
             </div>
           </div>
 
-          {/* Mobile Horizontal Nav */}
           <nav
             aria-label="移动端导航"
-            className="flex items-center gap-1 overflow-x-auto border-t border-border/60 px-3 py-1.5 lg:hidden"
+            className="grid grid-cols-5 gap-1 border-t border-border/60 px-2 py-1.5"
           >
-            {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
+            {NAV_ITEMS.map(({ key, label, shortLabel, icon: Icon }) => {
               const active = tab === key;
               return (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setTab(key)}
+                  onClick={() => requestSwitchTab(key)}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    "flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[11px] font-medium transition-colors sm:flex-row sm:gap-1.5 sm:text-xs",
                     active
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   )}
                 >
-                  <Icon className="size-3.5" />
-                  <span>{label}</span>
+                  <Icon className="size-3.5 shrink-0" />
+                  <span className="truncate sm:hidden">{shortLabel}</span>
+                  <span className="hidden truncate sm:inline">{label}</span>
                 </button>
               );
             })}
@@ -209,26 +417,65 @@ export function App() {
         </header>
 
         {/* Page Container */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:py-6">
           {tab === "dashboard" && (
             <DashboardPage
               notify={notify}
-              onInspectProfile={(id) => {
-                setInspectProfileId(id);
-                setTab("inspector");
-              }}
+              onInspectProfile={handleInspectProfile}
+              onNavigate={(nextTab) => requestSwitchTab(nextTab)}
+              onOpenRuleSet={handleOpenRuleSet}
             />
           )}
-          {tab === "rules" && <RulesPage notify={notify} />}
+          {tab === "rules" && (
+            <RulesPage
+              notify={notify}
+              initialRuleSetSlug={ruleSetTarget?.slug ?? null}
+              initialTab={ruleSetTarget?.tab ?? null}
+              onConsumeInitialTarget={() => setRuleSetTarget(null)}
+            />
+          )}
           {tab === "proxies" && <ProxiesPage notify={notify} />}
-          {tab === "profiles" && <ProfilesPage notify={notify} />}
+          {tab === "profiles" && (
+            <ProfilesPage
+              notify={notify}
+              onInspectProfile={handleInspectProfile}
+              onDirtyChange={setProfilesDirty}
+            />
+          )}
           {tab === "inspector" && (
-            <InspectorPage initialProfileId={inspectProfileId} notify={notify} />
+            <InspectorPage
+              initialProfileId={inspectProfileId}
+              initialClient={inspectClient}
+              notify={notify}
+              onOpenRuleSet={handleOpenRuleSet}
+            />
           )}
         </main>
       </div>
 
-      <ToastContainer toasts={toasts} />
+      <ConfirmDialog
+        open={pendingNav !== null}
+        title="离开配置方案编辑器？"
+        description="当前配置方案有未保存的修改。离开页面将丢失这些未保存的更改，确认继续吗？"
+        cancelLabel="留在此页"
+        confirmLabel="放弃修改并离开"
+        variant="destructive"
+        onCancel={() => setPendingNav(null)}
+        onConfirm={() => {
+          const target = pendingNav;
+          setPendingNav(null);
+          setProfilesDirty(false);
+          if (target) commitNavigation(target.tab, target.params);
+        }}
+      />
+
+      <ToastContainer
+        toasts={toasts}
+        announcement={toastAnnouncement}
+        onDismiss={dismissToast}
+        onPause={pauseToast}
+        onResume={resumeToast}
+      />
     </div>
   );
 }

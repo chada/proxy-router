@@ -1,15 +1,21 @@
 import { Hono } from "hono";
 import { eq, sql } from "drizzle-orm";
-import type { TargetClient } from "@shared/types";
+import { TARGET_CLIENTS, type CompiledRuleSetPayload, type TargetClient } from "@shared/types";
 import { getDb } from "../db";
 import { profiles } from "../db/schema";
 import { getCompiledRuleSet } from "../engine/pipeline";
 import { compileClashRuleSetYaml } from "../compilers/clash";
 import { compileShadowrocketRuleSetList } from "../compilers/shadowrocket";
+import { compileSurgeRuleSetList } from "../compilers/surge";
+import { compileLoonRuleSetList } from "../compilers/loon";
+import { compileQuantumultXRuleSetList } from "../compilers/quantumultx";
+import { compileSingBoxRuleSetJson } from "../compilers/singbox";
 import {
   parseProfileRow,
   renderProfileConfig,
   renderProfileNodesSubscription,
+  renderProfileQxNodesList,
+  renderProfileSurgeNodesList,
 } from "../compilers/renderProfile";
 
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9-_]{1,63}$/;
@@ -51,13 +57,15 @@ publicRoutes.get("/rules/clash/:file", async (c) => {
   });
 });
 
-/**
- * Public Shadowrocket RULE-SET endpoint:
- * GET /rules/shadowrocket/:slug.list
- */
-publicRoutes.get("/rules/shadowrocket/:file", async (c) => {
-  const rawFile = c.req.param("file");
-  const slug = rawFile.replace(/\.(list|txt|conf)$/i, "").toLowerCase();
+async function serveTextRuleSetList(
+  c: import("hono").Context<{ Bindings: Env }>,
+  rawFile: string,
+  stripExtRe: RegExp,
+  etagSuffix: string,
+  contentType: string,
+  compiler: (payload: CompiledRuleSetPayload) => string
+) {
+  const slug = rawFile.replace(stripExtRe, "").toLowerCase();
   if (!SAFE_SLUG_RE.test(slug)) {
     return c.text("# Invalid ruleset identifier\n", 400, {
       "Cache-Control": "public, max-age=60",
@@ -72,13 +80,134 @@ publicRoutes.get("/rules/shadowrocket/:file", async (c) => {
     });
   }
 
-  const listText = compileShadowrocketRuleSetList(compiled);
-  return c.body(listText, 200, {
-    "Content-Type": "text/plain; charset=utf-8",
+  return c.body(compiler(compiled), 200, {
+    "Content-Type": contentType,
     "Cache-Control": "public, max-age=300",
-    ETag: `"${compiled.contentHash}-sr"`,
+    ETag: `"${compiled.contentHash}-${etagSuffix}"`,
   });
-});
+}
+
+/**
+ * Public ShadowRocket / Surge / Loon / Quantumult X / sing-box RuleSet endpoints:
+ */
+publicRoutes.get("/rules/shadowrocket/:file", (c) =>
+  serveTextRuleSetList(
+    c,
+    c.req.param("file"),
+    /\.(list|txt|conf)$/i,
+    "sr",
+    "text/plain; charset=utf-8",
+    compileShadowrocketRuleSetList
+  )
+);
+
+publicRoutes.get("/rules/surge/:file", (c) =>
+  serveTextRuleSetList(
+    c,
+    c.req.param("file"),
+    /\.(list|txt|conf)$/i,
+    "surge",
+    "text/plain; charset=utf-8",
+    compileSurgeRuleSetList
+  )
+);
+
+publicRoutes.get("/rules/loon/:file", (c) =>
+  serveTextRuleSetList(
+    c,
+    c.req.param("file"),
+    /\.(list|txt|conf)$/i,
+    "loon",
+    "text/plain; charset=utf-8",
+    compileLoonRuleSetList
+  )
+);
+
+publicRoutes.get("/rules/qx/:file", (c) =>
+  serveTextRuleSetList(
+    c,
+    c.req.param("file"),
+    /\.(list|txt|conf)$/i,
+    "qx",
+    "text/plain; charset=utf-8",
+    compileQuantumultXRuleSetList
+  )
+);
+
+publicRoutes.get("/rules/sing-box/:file", (c) =>
+  serveTextRuleSetList(
+    c,
+    c.req.param("file"),
+    /\.(json)$/i,
+    "singbox",
+    "application/json; charset=utf-8",
+    compileSingBoxRuleSetJson
+  )
+);
+
+export function getCanonicalClientExtension(client: TargetClient): string {
+  switch (client) {
+    case "openclash":
+      return "openclash.yaml";
+    case "shadowrocket":
+      return "shadowrocket.conf";
+    case "surge":
+      return "surge.conf";
+    case "loon":
+      return "loon.conf";
+    case "quantumultx":
+      return "qx.conf";
+    case "singbox":
+      return "sing-box.json";
+    default:
+      return "clash.yaml";
+  }
+}
+
+function resolveClientFromQuery(raw?: string): TargetClient | undefined {
+  if (!raw) return undefined;
+  const q = raw.trim().toLowerCase();
+  if (q === "qx") return "quantumultx";
+  if (q === "sing-box") return "singbox";
+  return TARGET_CLIENTS.includes(q as TargetClient) ? (q as TargetClient) : undefined;
+}
+
+function resolveClientFromFilename(raw: string, fallback: TargetClient): TargetClient | undefined {
+  const f = raw.toLowerCase();
+  if (f.includes("shadowrocket")) return "shadowrocket";
+  if (f.includes("surge")) return "surge";
+  if (f.includes("loon")) return "loon";
+  if (f.includes("quantumult") || /(^|[-_.])qx(\.|$)/.test(f)) return "quantumultx";
+  if (f.includes("sing-box") || f.includes("singbox") || f.endsWith(".json")) return "singbox";
+  if (f.includes("openclash")) return "openclash";
+  if (f.includes("clash")) return "clash";
+  if (f.endsWith(".conf")) return "shadowrocket";
+  if (f.endsWith(".yaml") || f.endsWith(".yml")) {
+    return fallback === "openclash" ? "openclash" : "clash";
+  }
+  return undefined;
+}
+
+function detectClientFromUserAgent(uaRaw: string): TargetClient | undefined {
+  const ua = uaRaw.toLowerCase();
+  if (ua.includes("shadowrocket")) return "shadowrocket";
+  if (ua.includes("surge")) return "surge";
+  if (ua.includes("loon")) return "loon";
+  if (ua.includes("quantumult")) return "quantumultx";
+  if (
+    ua.includes("sing-box") ||
+    ua.includes("singbox") ||
+    ua.includes("sfa") ||
+    ua.includes("sfi") ||
+    ua.includes("sfm") ||
+    ua.includes("nekobox") ||
+    ua.includes("hiddify")
+  ) {
+    return "singbox";
+  }
+  if (ua.includes("openclash")) return "openclash";
+  return undefined;
+}
 
 async function handleProfileSubscription(
   c: import("hono").Context<{ Bindings: Env }>,
@@ -100,18 +229,24 @@ async function handleProfileSubscription(
   const canonicalOrigin = (c.env.PUBLIC_BASE_URL || url.origin).replace(/\/+$/, "");
   const formatQuery = c.req.query("format");
 
-  // Unified Base64 node subscription for Shadowrocket / V2Ray clients
-  const isNodesRequest =
+  // Auxiliary standalone node lists (Base64 URI, Surge node list, Quantumult X server list)
+  const isBase64Nodes =
     filenameHint === "nodes" ||
     filenameHint === "nodes.txt" ||
     filenameHint === "shadowrocket-nodes.txt" ||
     formatQuery === "nodes" ||
     formatQuery === "base64";
+  const isSurgeNodes = filenameHint === "surge-nodes.list" || formatQuery === "surge-nodes";
+  const isQxNodes = filenameHint === "qx-nodes.txt" || formatQuery === "qx-nodes";
 
-  if (isNodesRequest) {
-    const renderedNodes = await renderProfileNodesSubscription(c.env, profile, {
-      plain: c.req.query("plain") === "1",
-    });
+  if (isBase64Nodes || isSurgeNodes || isQxNodes) {
+    const renderedNodes = isSurgeNodes
+      ? await renderProfileSurgeNodesList(c.env, profile)
+      : isQxNodes
+        ? await renderProfileQxNodesList(c.env, profile)
+        : await renderProfileNodesSubscription(c.env, profile, {
+            plain: c.req.query("plain") === "1",
+          });
 
     const nowIso = new Date().toISOString();
     c.executionCtx.waitUntil(
@@ -137,29 +272,18 @@ async function handleProfileSubscription(
     return c.body(renderedNodes.content, 200, headers);
   }
 
-  let overrideClient: TargetClient | undefined;
-  if (formatQuery === "clash" || formatQuery === "openclash" || formatQuery === "shadowrocket") {
-    overrideClient = formatQuery;
-  } else if (filenameHint) {
-    if (filenameHint.endsWith(".conf") || filenameHint.includes("shadowrocket")) {
-      overrideClient = "shadowrocket";
-    } else if (filenameHint.includes("openclash")) {
-      overrideClient = "openclash";
-    } else if (filenameHint.endsWith(".yaml") || filenameHint.endsWith(".yml")) {
-      overrideClient = profile.targetClient === "openclash" ? "openclash" : "clash";
-    }
-  } else {
-    const ua = (c.req.header("User-Agent") || "").toLowerCase();
-    if (ua.includes("shadowrocket")) overrideClient = "shadowrocket";
-  }
+  const fallbackClient: TargetClient = TARGET_CLIENTS.includes(profile.targetClient as TargetClient)
+    ? (profile.targetClient as TargetClient)
+    : "clash";
 
-  const effectiveClient = overrideClient ?? profile.targetClient;
-  const canonicalExt =
-    effectiveClient === "shadowrocket"
-      ? "shadowrocket.conf"
-      : effectiveClient === "openclash"
-        ? "openclash.yaml"
-        : "clash.yaml";
+  const overrideClient =
+    resolveClientFromQuery(formatQuery) ??
+    (filenameHint
+      ? resolveClientFromFilename(filenameHint, fallbackClient)
+      : detectClientFromUserAgent(c.req.header("User-Agent") || ""));
+
+  const effectiveClient = overrideClient ?? fallbackClient;
+  const canonicalExt = getCanonicalClientExtension(effectiveClient);
 
   const rendered = await renderProfileConfig(c.env, profile, canonicalOrigin, {
     overrideClient,

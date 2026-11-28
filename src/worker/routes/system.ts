@@ -11,13 +11,24 @@ systemRoutes.get("/overview", async (c) => {
   const db = getDb(c.env.DB);
   const [allRuleSets, allProxies, allProfiles, recentLogs] = await Promise.all([
     db.select().from(ruleSets),
-    db.select({ id: proxySources.id, kind: proxySources.kind, enabled: proxySources.enabled }).from(proxySources),
+    db
+      .select({
+        id: proxySources.id,
+        kind: proxySources.kind,
+        enabled: proxySources.enabled,
+        nodeCount: proxySources.nodeCount,
+      })
+      .from(proxySources),
     db.select().from(profiles),
     db.select().from(syncLogs).orderBy(desc(syncLogs.createdAt)).limit(15),
   ]);
 
   const totalRules = allRuleSets.reduce((sum, rs) => sum + (rs.ruleCount || 0), 0);
   const syncedRuleSets = allRuleSets.filter((rs) => rs.lastSyncStatus === "ok").length;
+  const totalNodes = allProxies
+    .filter((p) => p.enabled)
+    .reduce((sum, p) => sum + (p.nodeCount || 0), 0);
+  const ruleSetMap = new Map(allRuleSets.map((rs) => [rs.id, { slug: rs.slug, name: rs.name }]));
 
   return c.json({
     stats: {
@@ -27,10 +38,18 @@ systemRoutes.get("/overview", async (c) => {
       proxySourceCount: allProxies.length,
       subscriptionCount: allProxies.filter((p) => p.kind === "subscription").length,
       staticNodeSourceCount: allProxies.filter((p) => p.kind === "static").length,
+      totalNodes,
       profileCount: allProfiles.length,
       totalFetches: allProfiles.reduce((sum, p) => sum + (p.fetchCount || 0), 0),
     },
-    recentLogs,
+    recentLogs: recentLogs.map((log) => {
+      const info = log.ruleSetId ? ruleSetMap.get(log.ruleSetId) : undefined;
+      return {
+        ...log,
+        ruleSetSlug: info?.slug ?? null,
+        ruleSetName: info?.name ?? null,
+      };
+    }),
   });
 });
 

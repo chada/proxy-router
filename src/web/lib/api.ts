@@ -1,14 +1,14 @@
 import type {
-  ClashClientPreset,
   ClashProxyNode,
   ParserType,
+  ProfileClientPresets,
+  ProfileTargetMode,
   ProxyGroupConfig,
   ProxySourceKind,
   RoutingRuleItem,
   RuleEntry,
   RuleMatchResult,
   RuleType,
-  ShadowrocketClientPreset,
   SubscriptionUserinfo,
   TargetClient,
 } from "@shared/types";
@@ -55,6 +55,14 @@ export interface RulePatchItem {
   noResolve: boolean;
   comment: string;
   createdAt: string;
+}
+
+export interface RuleSetEntriesResponse {
+  compiled: boolean;
+  updatedAt: string | null;
+  totalEntries: number;
+  matchedEntries: number;
+  entries: RuleEntry[];
 }
 
 export interface RuleSetDetail {
@@ -125,12 +133,12 @@ export interface ProfileItem {
   name: string;
   description: string;
   token: string;
-  targetClient: TargetClient;
+  targetClient: ProfileTargetMode;
   finalPolicy: string;
   proxySourceIds: string[];
   proxyGroups: ProxyGroupConfig[];
   routingRules: RoutingRuleItem[];
-  clientPreset: Partial<ClashClientPreset> | Partial<ShadowrocketClientPreset>;
+  clientPresets: ProfileClientPresets;
   enabled: boolean;
   fetchCount: number;
   lastFetchedAt: string | null;
@@ -146,12 +154,15 @@ export interface SystemOverview {
     proxySourceCount: number;
     subscriptionCount: number;
     staticNodeSourceCount: number;
+    totalNodes?: number;
     profileCount: number;
     totalFetches: number;
   };
   recentLogs: Array<{
     id: string;
     ruleSetId: string | null;
+    ruleSetSlug: string | null;
+    ruleSetName: string | null;
     trigger: string;
     status: string;
     ruleCount: number;
@@ -212,6 +223,20 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+    update: (
+      id: string,
+      payload: Partial<{ name: string; category: string; description: string }>
+    ) =>
+      request<{ ruleSet: RuleSetListItem }>(`/api/rulesets/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    entries: (id: string, q?: string, limit = 200) => {
+      const params = new URLSearchParams();
+      if (q && q.trim()) params.set("q", q.trim());
+      params.set("limit", String(limit));
+      return request<RuleSetEntriesResponse>(`/api/rulesets/${id}/entries?${params.toString()}`);
+    },
     delete: (id: string) => request<{ ok: boolean }>(`/api/rulesets/${id}`, { method: "DELETE" }),
     addSource: (
       ruleSetId: string,
@@ -240,10 +265,13 @@ export const api = {
         enabled: boolean;
       }>
     ) =>
-      request<{ source: RuleSourceItem }>(`/api/rulesets/${ruleSetId}/sources/${sourceId}`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      }),
+      request<{ source: RuleSourceItem; needsSync?: boolean }>(
+        `/api/rulesets/${ruleSetId}/sources/${sourceId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      ),
     deleteSource: (ruleSetId: string, sourceId: string) =>
       request<{ ok: boolean }>(`/api/rulesets/${ruleSetId}/sources/${sourceId}`, {
         method: "DELETE",
@@ -297,6 +325,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+    getPayload: (id: string) =>
+      request<{ payload: string }>(`/api/proxies/${id}/payload`),
     update: (
       id: string,
       payload: Partial<{
@@ -310,7 +340,10 @@ export const api = {
         enabled: boolean;
       }>
     ) =>
-      request<{ ok: boolean }>(`/api/proxies/${id}`, {
+      request<{
+        ok: boolean;
+        syncResult?: { status: string; nodeCount: number; error?: string } | null;
+      }>(`/api/proxies/${id}`, {
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
@@ -352,26 +385,37 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     delete: (id: string) => request<{ ok: boolean }>(`/api/profiles/${id}`, { method: "DELETE" }),
+    duplicate: (id: string) =>
+      request<{ profile: ProfileItem }>(`/api/profiles/${id}/duplicate`, { method: "POST" }),
     rotateToken: (id: string) =>
       request<{ token: string }>(`/api/profiles/${id}/rotate-token`, { method: "POST" }),
-    preview: (id: string, format?: TargetClient | "shadowrocket-nodes") =>
+    preview: (
+      id: string,
+      format?: TargetClient | "shadowrocket-nodes" | "surge-nodes" | "qx-nodes"
+    ) =>
       request<{ content: string; contentType: string; filename: string; client: TargetClient }>(
         `/api/profiles/${id}/preview${format ? `?format=${format}` : ""}`
       ),
-    autoGroups: (id: string) =>
+    autoGroups: (id: string, proxySourceIds?: string[]) =>
       request<{
         totalNodes: number;
         proxyGroups: ProxyGroupConfig[];
         groupMatches: Record<string, string[]>;
-      }>(`/api/profiles/${id}/auto-groups`, { method: "POST" }),
+      }>(`/api/profiles/${id}/auto-groups`, {
+        method: "POST",
+        ...(proxySourceIds !== undefined ? { body: JSON.stringify({ proxySourceIds }) } : {}),
+      }),
     groupMatches: (id: string) =>
       request<{ totalNodes: number; matches: Record<string, string[]> }>(
         `/api/profiles/${id}/group-matches`
       ),
     testMatch: (id: string, query: string) =>
-      request<{ result: RuleMatchResult }>(`/api/profiles/${id}/test-match`, {
-        method: "POST",
-        body: JSON.stringify({ query }),
-      }),
+      request<{ result: RuleMatchResult; unsyncedRuleSets?: string[] }>(
+        `/api/profiles/${id}/test-match`,
+        {
+          method: "POST",
+          body: JSON.stringify({ query }),
+        }
+      ),
   },
 };

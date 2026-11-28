@@ -348,12 +348,20 @@ export async function aggregateProxyNodes(
 }
 
 const REGION_PRESETS: Array<{ name: string; filter: string }> = [
-  { name: "HK", filter: "(?i)港|HK|Hong\\s?Kong" },
-  { name: "TW", filter: "(?i)台|TW|Taiwan|Taipei" },
-  { name: "JP", filter: "(?i)日|JP|Japan|Tokyo|Osaka" },
-  { name: "SG", filter: "(?i)新|SG|Singapore" },
-  { name: "US", filter: "(?i)美|US|United\\s?States|America|Los\\s?Angeles|San\\s?Jose|Seattle|Silicon" },
-  { name: "EU", filter: "(?i)欧|英|德|法|荷|UK|DE|FR|NL|Germany|London|Frankfurt|Europe" },
+  { name: "HK", filter: "(?i)🇭🇰|港|HK|Hong\\s?Kong" },
+  { name: "TW", filter: "(?i)🇹🇼|台|TW|Taiwan|Taipei|台北|高雄" },
+  { name: "JP", filter: "(?i)🇯🇵|日本|日区|JP|Japan|Tokyo|Osaka|大阪" },
+  { name: "SG", filter: "(?i)🇸🇬|新|SG|Singapore|狮城" },
+  {
+    name: "US",
+    filter:
+      "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|达拉斯|芝加哥|Los\\s?Angeles|San\\s?Jose|Seattle|New\\s?York|Phoenix|Silicon",
+  },
+  {
+    name: "EU",
+    filter:
+      "(?i)🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇪🇺|欧|英|德|法|荷|UK|DE|FR|NL|Germany|London|Frankfurt|Europe|伦敦|法兰克福|阿姆斯特丹|巴黎",
+  },
 ];
 
 const JUNK_EXCLUDE_REGEX = "(?i)过期|剩余|官网|流量|重置|套餐|到期|通知|群组|频道";
@@ -414,7 +422,7 @@ export function generateRecommendedProxyGroups(
     {
       name: "PROXY",
       type: "select",
-      proxies: ["Auto", "AI-US", ...regionNames, ...sourceGroupNames, "DIRECT"],
+      proxies: ["Auto", ...regionNames, ...sourceGroupNames, "DIRECT"],
       useProviders: [],
       sourceIds: [],
       includeAllProxies: true,
@@ -431,7 +439,8 @@ export function generateRecommendedProxyGroups(
       useProviders: [],
       sourceIds: [],
       includeAllProxies: true,
-      filter: "(?i)美|US|United\\s?States|America|AI|住宅|Clean",
+      filter:
+        "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|AI|住宅|Clean",
       excludeFilter: JUNK_EXCLUDE_REGEX,
       url: "https://www.gstatic.com/generate_204",
       interval: 300,

@@ -53,7 +53,7 @@ export function LoginScreen({ appName, authConfigured, onSuccess }: LoginScreenP
           <div className="space-y-1">
             <CardTitle className="text-lg">{appName}</CardTitle>
             <CardDescription>
-              Shadowrocket 与 Clash / OpenClash 分流配置管理中心
+              多端代理分流与订阅编排中心（Clash / OpenClash / ShadowRocket / Surge / Loon / QuanX / sing-box）
             </CardDescription>
           </div>
         </CardHeader>

@@ -4,6 +4,7 @@ import { Check, Copy, X } from "lucide-react";
 import type { TargetClient } from "@shared/types";
 import { cn } from "@web/lib/utils";
 import { Button } from "@web/components/ui/button";
+import { ClientIcon } from "@web/components/ClientIcon";
 
 interface QrModalProps {
   open: boolean;
@@ -23,25 +24,68 @@ function toUtf8Base64Url(input: string): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function buildClientDeepLink(
+  client: TargetClient,
+  mode: "config" | "nodes",
+  url: string,
+  title: string
+): { deepLink: string | null; label: string; hint?: string } {
+  if (mode === "nodes") {
+    return {
+      deepLink: `sub://${toUtf8Base64Url(url)}?remarks=${encodeURIComponent(title)}`,
+      label: "ShadowRocket 节点订阅 (sub://)",
+    };
+  }
+  switch (client) {
+    case "shadowrocket":
+      return {
+        deepLink: `shadowrocket://config/add/${encodeURIComponent(url)}`,
+        label: "ShadowRocket 一键导入",
+      };
+    case "surge":
+      return {
+        deepLink: `surge:///install-config?url=${encodeURIComponent(url)}`,
+        label: "Surge 一键导入",
+      };
+    case "loon":
+      return {
+        deepLink: `loon://import?sub=${encodeURIComponent(url)}`,
+        label: "Loon 一键导入",
+      };
+    case "singbox":
+      return {
+        deepLink: `sing-box://import-remote-profile?url=${encodeURIComponent(url)}#${encodeURIComponent(title)}`,
+        label: "sing-box 一键导入",
+      };
+    case "quantumultx":
+      return {
+        deepLink: null,
+        label: "配置文件链接",
+        hint: "请在 Quantumult X → 设置 → 配置文件 → 下载 中粘贴或扫码导入此链接。",
+      };
+    case "clash":
+    case "openclash":
+      return {
+        deepLink: `clash://install-config?url=${encodeURIComponent(url)}`,
+        label: "Clash 一键导入",
+      };
+  }
+}
+
 export function QrModal({ open, title, url, client, mode = "config", onClose }: QrModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [qrDataUrl, setQrDataUrl] = useState("");
-  const [useDeepLink, setUseDeepLink] = useState(client === "shadowrocket" || mode === "nodes");
+  const meta = buildClientDeepLink(client, mode, url, title);
+  const defaultUseDeepLink = Boolean(meta.deepLink) && client !== "quantumultx";
+  const [useDeepLink, setUseDeepLink] = useState(defaultUseDeepLink);
   const [copied, setCopied] = useState(false);
 
-  const displayValue =
-    mode === "nodes" && useDeepLink
-      ? `sub://${toUtf8Base64Url(url)}?remarks=${encodeURIComponent(title)}`
-      : client === "shadowrocket" && useDeepLink
-        ? `shadowrocket://config/add/${encodeURIComponent(url)}`
-        : client !== "shadowrocket" && useDeepLink
-          ? `clash://install-config?url=${encodeURIComponent(url)}`
-          : url;
+  const displayValue = useDeepLink && meta.deepLink ? meta.deepLink : url;
 
   useEffect(() => {
-    setUseDeepLink(client === "shadowrocket" || mode === "nodes");
-  }, [client, mode, url]);
+    setUseDeepLink(Boolean(meta.deepLink) && client !== "quantumultx");
+  }, [client, mode, url, meta.deepLink]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -113,10 +157,13 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
       onClose={handleDialogClose}
       className="m-auto w-[min(94vw,26rem)] overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground shadow-xl"
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-        <h2 id={titleId} className="truncate font-heading text-sm font-semibold text-foreground">
-          扫码导入 — {title}
-        </h2>
+      <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <ClientIcon client={client} className="size-4" />
+          <h2 id={titleId} className="truncate font-heading text-sm font-semibold text-foreground">
+            扫码导入 — {title}
+          </h2>
+        </div>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -128,36 +175,40 @@ export function QrModal({ open, title, url, client, mode = "config", onClose }: 
       </div>
 
       <div className="flex flex-col items-center gap-4 p-5">
-        <div className="inline-flex rounded-lg border border-border bg-muted/72 p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setUseDeepLink(true)}
-            className={cn(
-              "cursor-pointer rounded-md px-3 py-1.5 font-medium transition-all",
-              useDeepLink
-                ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {mode === "nodes"
-              ? "小火箭节点订阅 (sub://)"
-              : client === "shadowrocket"
-                ? "小火箭一键导入"
-                : "Clash 一键导入"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setUseDeepLink(false)}
-            className={cn(
-              "cursor-pointer rounded-md px-3 py-1.5 font-medium transition-all",
-              !useDeepLink
-                ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            原始 URL
-          </button>
-        </div>
+        {meta.deepLink ? (
+          <div className="inline-flex rounded-lg border border-border bg-muted/72 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setUseDeepLink(true)}
+              className={cn(
+                "cursor-pointer rounded-md px-3 py-1.5 font-medium transition-all",
+                useDeepLink
+                  ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {meta.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUseDeepLink(false)}
+              className={cn(
+                "cursor-pointer rounded-md px-3 py-1.5 font-medium transition-all",
+                !useDeepLink
+                  ? "bg-background text-foreground shadow-xs/5 ring-1 ring-border dark:bg-input/64"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              原始 URL
+            </button>
+          </div>
+        ) : (
+          meta.hint && (
+            <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-center text-xs text-muted-foreground">
+              {meta.hint}
+            </p>
+          )
+        )}
 
         <div className="overflow-hidden rounded-xl border border-border bg-white p-3 shadow-xs">
           {qrDataUrl ? (

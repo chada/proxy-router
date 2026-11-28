@@ -4,9 +4,9 @@ import { z } from "zod";
 import { ProfileCreateSchema, TARGET_CLIENTS, type ProxyGroupConfig, type TargetClient } from "@shared/types";
 import { hasValidationErrors, validateProxyGroup } from "@shared/proxyGroupValidation";
 import {
-  DEFAULT_CLASH_PRESET,
-  DEFAULT_OPENCLASH_PRESET,
-  DEFAULT_SHADOWROCKET_PRESET,
+  mergeProfileClientPresets,
+  normalizeProfileClientPresets,
+  serializeProfileClientPresets,
 } from "@shared/presets";
 import { getDb } from "../db";
 import { profiles } from "../db/schema";
@@ -16,7 +16,10 @@ import {
   parseProfileRow,
   renderProfileConfig,
   renderProfileNodesSubscription,
+  renderProfileQxNodesList,
+  renderProfileSurgeNodesList,
 } from "../compilers/renderProfile";
+import { getCanonicalClientExtension } from "./public";
 import { resolveMatchedNodesForGroup } from "../compilers/clash";
 import { aggregateProxyNodes, generateRecommendedProxyGroups } from "../engine/subscriptions";
 import { testRuleMatch } from "../engine/matcher";
@@ -60,11 +63,17 @@ profileRoutes.post("/", async (c) => {
   if (groupErr) {
     return c.json({ error: groupErr }, 400);
   }
-  const preset =
-    data.targetClient === "shadowrocket"
-      ? data.shadowrocketPreset ?? DEFAULT_SHADOWROCKET_PRESET
-      : data.clashPreset ??
-        (data.targetClient === "openclash" ? DEFAULT_OPENCLASH_PRESET : DEFAULT_CLASH_PRESET);
+
+  const basePresets = normalizeProfileClientPresets({}, data.targetClient);
+  const legacyPatch = {
+    ...(data.clashPreset ? { clash: data.clashPreset } : {}),
+    ...(data.openclashPreset ? { openclash: data.openclashPreset } : {}),
+    ...(data.shadowrocketPreset ? { shadowrocket: data.shadowrocketPreset } : {}),
+  };
+  const mergedPresets = mergeProfileClientPresets(
+    mergeProfileClientPresets(basePresets, legacyPatch),
+    data.clientPresets
+  );
 
   const db = getDb(c.env.DB);
   const id = crypto.randomUUID();
@@ -80,7 +89,7 @@ profileRoutes.post("/", async (c) => {
     proxySourceIdsJson: JSON.stringify(data.proxySourceIds),
     proxyGroupsJson: JSON.stringify(data.proxyGroups),
     routingRulesJson: JSON.stringify(data.routingRules),
-    clientPresetJson: JSON.stringify(preset),
+    clientPresetJson: JSON.stringify(serializeProfileClientPresets(mergedPresets)),
     enabled: data.enabled,
     fetchCount: 0,
     createdAt: now,
@@ -110,11 +119,29 @@ profileRoutes.patch("/:id", async (c) => {
       return c.json({ error: groupErr }, 400);
     }
   }
-  const nextClient = data.targetClient ?? (existing.targetClient as TargetClient);
-  const nextPreset =
-    nextClient === "shadowrocket"
-      ? data.shadowrocketPreset
-      : data.clashPreset;
+
+  const existingParsed = parseProfileRow(existing);
+  const hasPresetUpdate = Boolean(
+    data.clientPresets || data.clashPreset || data.openclashPreset || data.shadowrocketPreset
+  );
+
+  let nextClientPresetJson: string | undefined;
+  if (hasPresetUpdate) {
+    const legacyPatch = {
+      ...(data.clashPreset
+        ? existingParsed.targetClient === "openclash" && !data.openclashPreset && !data.clientPresets?.openclash
+          ? { openclash: data.clashPreset }
+          : { clash: data.clashPreset }
+        : {}),
+      ...(data.openclashPreset ? { openclash: data.openclashPreset } : {}),
+      ...(data.shadowrocketPreset ? { shadowrocket: data.shadowrocketPreset } : {}),
+    };
+    const mergedPresets = mergeProfileClientPresets(
+      mergeProfileClientPresets(existingParsed.clientPresets, legacyPatch),
+      data.clientPresets
+    );
+    nextClientPresetJson = JSON.stringify(serializeProfileClientPresets(mergedPresets));
+  }
 
   await db
     .update(profiles)
@@ -132,7 +159,7 @@ profileRoutes.patch("/:id", async (c) => {
       ...(data.routingRules !== undefined
         ? { routingRulesJson: JSON.stringify(data.routingRules) }
         : {}),
-      ...(nextPreset !== undefined ? { clientPresetJson: JSON.stringify(nextPreset) } : {}),
+      ...(nextClientPresetJson !== undefined ? { clientPresetJson: nextClientPresetJson } : {}),
       ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
       updatedAt: new Date().toISOString(),
     })
@@ -140,6 +167,40 @@ profileRoutes.patch("/:id", async (c) => {
 
   const [updated] = await db.select().from(profiles).where(eq(profiles.id, id)).limit(1);
   return c.json({ profile: parseProfileRow(updated) });
+});
+
+profileRoutes.post("/:id/duplicate", async (c) => {
+  const id = c.req.param("id");
+  const db = getDb(c.env.DB);
+  const [existing] = await db.select().from(profiles).where(eq(profiles.id, id)).limit(1);
+  if (!existing) return c.json({ error: "Profile not found" }, 404);
+
+  const existingParsed = parseProfileRow(existing);
+  const copySuffix = " (副本)";
+  const copyName = `${existingParsed.name.slice(0, 80 - copySuffix.length)}${copySuffix}`;
+  const newId = crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  await db.insert(profiles).values({
+    id: newId,
+    name: copyName,
+    description: existingParsed.description,
+    token: generateSecureToken(24),
+    targetClient: "universal",
+    finalPolicy: existingParsed.finalPolicy,
+    proxySourceIdsJson: JSON.stringify(existingParsed.proxySourceIds),
+    proxyGroupsJson: JSON.stringify(existingParsed.proxyGroups),
+    routingRulesJson: JSON.stringify(existingParsed.routingRules),
+    clientPresetJson: JSON.stringify(serializeProfileClientPresets(existingParsed.clientPresets)),
+    enabled: true,
+    fetchCount: 0,
+    lastFetchedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const [created] = await db.select().from(profiles).where(eq(profiles.id, newId)).limit(1);
+  return c.json({ profile: parseProfileRow(created) }, 201);
 });
 
 profileRoutes.delete("/:id", async (c) => {
@@ -183,12 +244,34 @@ profileRoutes.get("/:id/preview", async (c) => {
       client: "shadowrocket" as TargetClient,
     });
   }
+  if (formatParam === "surge-nodes") {
+    const renderedNodes = await renderProfileSurgeNodesList(c.env, profile);
+    return c.json({
+      content: renderedNodes.content,
+      contentType: renderedNodes.contentType,
+      filename: renderedNodes.filename,
+      client: "surge" as TargetClient,
+    });
+  }
+  if (formatParam === "qx-nodes") {
+    const renderedNodes = await renderProfileQxNodesList(c.env, profile);
+    return c.json({
+      content: renderedNodes.content,
+      contentType: renderedNodes.contentType,
+      filename: renderedNodes.filename,
+      client: "quantumultx" as TargetClient,
+    });
+  }
 
   const overrideClient = TARGET_CLIENTS.includes(formatParam as TargetClient)
     ? (formatParam as TargetClient)
     : undefined;
 
-  const ext = (overrideClient ?? profile.targetClient) === "shadowrocket" ? "shadowrocket.conf" : "clash.yaml";
+  const fallbackClient: TargetClient = TARGET_CLIENTS.includes(profile.targetClient as TargetClient)
+    ? (profile.targetClient as TargetClient)
+    : "clash";
+  const effectiveClient = overrideClient ?? fallbackClient;
+  const ext = getCanonicalClientExtension(effectiveClient);
   const rendered = await renderProfileConfig(c.env, profile, origin, {
     overrideClient,
     updateUrl: `${origin}/sub/${profile.token}/${ext}`,
@@ -199,14 +282,22 @@ profileRoutes.get("/:id/preview", async (c) => {
 
 profileRoutes.post("/:id/auto-groups", async (c) => {
   const id = c.req.param("id");
+  const rawBody = await c.req.json().catch(() => null);
+  const bodyParsed = z
+    .object({ proxySourceIds: z.array(z.string().max(64)).max(50).optional() })
+    .safeParse(rawBody ?? {});
+
   const db = getDb(c.env.DB);
   const [row] = await db.select().from(profiles).where(eq(profiles.id, id)).limit(1);
   if (!row) return c.json({ error: "Profile not found" }, 404);
 
   const profile = parseProfileRow(row);
+  const effectiveSourceIds = bodyParsed.success
+    ? (bodyParsed.data.proxySourceIds ?? profile.proxySourceIds)
+    : profile.proxySourceIds;
   const pool = await aggregateProxyNodes(
     c.env,
-    profile.proxySourceIds.length > 0 ? profile.proxySourceIds : undefined
+    effectiveSourceIds.length > 0 ? effectiveSourceIds : undefined
   );
   const groups = generateRecommendedProxyGroups(pool.aggregated, pool.sources);
   const groupMatches = Object.fromEntries(
@@ -256,6 +347,13 @@ profileRoutes.post("/:id/test-match", async (c) => {
 
   const profile = parseProfileRow(row);
   const compiledMap = await loadCompiledRuleSetsForRouting(c.env, profile.routingRules);
+  const unsyncedRuleSets = Array.from(
+    new Set(
+      profile.routingRules
+        .filter((r) => r.enabled && r.kind === "ruleset" && r.ruleSetSlug && !compiledMap[r.ruleSetSlug])
+        .map((r) => r.ruleSetSlug!)
+    )
+  );
   const result = testRuleMatch(parsed.data.query, profile.routingRules, compiledMap, profile.finalPolicy);
-  return c.json({ result });
+  return c.json({ result, unsyncedRuleSets });
 });

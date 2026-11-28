@@ -28,7 +28,7 @@ export function TabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "relative z-0 flex w-fit items-center justify-center gap-0.5 text-muted-foreground",
+        "relative z-0 flex w-fit max-w-full items-center justify-start gap-0.5 overflow-x-auto no-scrollbar text-muted-foreground",
         variant === "default"
           ? "rounded-lg bg-muted p-0.5 text-muted-foreground/80"
           : "border-b border-border gap-1 pb-0",

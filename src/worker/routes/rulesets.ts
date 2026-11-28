@@ -7,6 +7,7 @@ import { validateOutboundUrl } from "../security/net";
 import {
   deleteCompiledRuleSetCache,
   getCompiledRuleSet,
+  rawSourceCacheKey,
   syncRuleSet,
 } from "../engine/pipeline";
 
@@ -69,6 +70,45 @@ rulesetRoutes.get("/:id", async (c) => {
           sourceStats: compiled.sourceStats,
         }
       : null,
+  });
+});
+
+rulesetRoutes.get("/:id/entries", async (c) => {
+  const id = c.req.param("id");
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const rawLimit = Number(c.req.query("limit") || "200");
+  const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.floor(rawLimit))) : 200;
+
+  const db = getDb(c.env.DB);
+  const [rs] = await db.select().from(ruleSets).where(eq(ruleSets.id, id)).limit(1);
+  if (!rs) return c.json({ error: "RuleSet not found" }, 404);
+
+  const compiled = await getCompiledRuleSet(c.env.RULE_CACHE, rs.slug);
+  if (!compiled) {
+    return c.json({
+      compiled: false,
+      updatedAt: null,
+      totalEntries: 0,
+      matchedEntries: 0,
+      entries: [],
+    });
+  }
+
+  const filtered = q
+    ? compiled.entries.filter(
+        (e) =>
+          e.value.toLowerCase().includes(q) ||
+          e.type.toLowerCase().includes(q) ||
+          (e.source ?? "").toLowerCase().includes(q)
+      )
+    : compiled.entries;
+
+  return c.json({
+    compiled: true,
+    updatedAt: compiled.updatedAt,
+    totalEntries: compiled.entries.length,
+    matchedEntries: filtered.length,
+    entries: filtered.slice(0, limit),
   });
 });
 
@@ -233,12 +273,13 @@ rulesetRoutes.patch("/:id/sources/:sourceId", async (c) => {
     })
     .where(eq(ruleSources.id, sourceId));
 
-  if ((parsed.data.parserType ?? existing.parserType) === "inline") {
+  const isInline = (parsed.data.parserType ?? existing.parserType) === "inline";
+  if (isInline) {
     await syncRuleSet(c.env, ruleSetId, "manual");
   }
 
   const [updated] = await db.select().from(ruleSources).where(eq(ruleSources.id, sourceId)).limit(1);
-  return c.json({ source: updated });
+  return c.json({ source: updated, needsSync: !isInline });
 });
 
 rulesetRoutes.delete("/:id/sources/:sourceId", async (c) => {
@@ -251,6 +292,10 @@ rulesetRoutes.delete("/:id/sources/:sourceId", async (c) => {
   }
 
   await db.delete(ruleSources).where(eq(ruleSources.id, sourceId));
+  await c.env.RULE_CACHE.delete(rawSourceCacheKey(sourceId));
+  if (existing.parserType === "inline") {
+    await syncRuleSet(c.env, ruleSetId, "manual");
+  }
   return c.json({ ok: true });
 });
 

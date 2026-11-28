@@ -15,7 +15,6 @@ import {
   type LoadBalanceStrategy,
   type ProxyGroupConfig,
   type ProxyGroupType,
-  type TargetClient,
 } from "@shared/types";
 import {
   hasValidationErrors,
@@ -35,7 +34,6 @@ interface ProxyGroupModalProps {
   editingIndex: number | null;
   initialGroup: ProxyGroupConfig | null;
   allGroups: ProxyGroupConfig[];
-  targetClient: TargetClient;
   proxySources: ProxySourceListItem[];
   poolNodes: AggregatedNodesResponse["nodes"];
   onSave: (group: ProxyGroupConfig, editingIndex: number | null) => void;
@@ -69,13 +67,25 @@ const STRATEGY_LABELS: Record<LoadBalanceStrategy, { title: string; hint: string
 };
 
 const REGION_FILTER_PRESETS: Array<{ label: string; regex: string }> = [
-  { label: "香港", regex: "(?i)港|HK|Hong\\s?Kong" },
-  { label: "台湾", regex: "(?i)台|TW|Taiwan|Taipei" },
-  { label: "日本", regex: "(?i)日|JP|Japan|Tokyo|Osaka" },
-  { label: "新加坡", regex: "(?i)新|SG|Singapore" },
-  { label: "美国", regex: "(?i)美|US|United\\s?States|America" },
-  { label: "欧洲", regex: "(?i)欧|英|德|法|荷|UK|DE|FR|NL|Europe" },
-  { label: "AI/住宅", regex: "(?i)美|US|SG|JP|AI|住宅|Clean" },
+  { label: "香港", regex: "(?i)🇭🇰|港|HK|Hong\\s?Kong" },
+  { label: "台湾", regex: "(?i)🇹🇼|台|TW|Taiwan|Taipei|台北|高雄" },
+  { label: "日本", regex: "(?i)🇯🇵|日本|日区|JP|Japan|Tokyo|Osaka|大阪" },
+  { label: "新加坡", regex: "(?i)🇸🇬|新|SG|Singapore|狮城" },
+  {
+    label: "美国",
+    regex:
+      "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|达拉斯|芝加哥|Los\\s?Angeles|San\\s?Jose|Seattle|New\\s?York|Phoenix|Silicon",
+  },
+  {
+    label: "欧洲",
+    regex:
+      "(?i)🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇪🇺|欧|英|德|法|荷|UK|DE|FR|NL|Germany|London|Frankfurt|Europe|伦敦|法兰克福|阿姆斯特丹|巴黎",
+  },
+  {
+    label: "AI/住宅",
+    regex:
+      "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|SG|JP|AI|住宅|Clean",
+  },
 ];
 
 const DEFAULT_EXCLUDE_JUNK = "(?i)过期|剩余|官网|流量|重置|套餐|到期|通知|群组|频道";
@@ -104,7 +114,6 @@ export function ProxyGroupModal({
   editingIndex,
   initialGroup,
   allGroups,
-  targetClient,
   proxySources,
   poolNodes,
   onSave,
@@ -398,7 +407,7 @@ export function ProxyGroupModal({
             {editingIndex === null ? "新建策略组 (Proxy Group)" : `编辑策略组 — ${initialGroup?.name}`}
           </h2>
           <p className="text-xs text-muted-foreground">
-            目标客户端：{targetClient} · 配置策略类型、协议参数、显式勾选节点与动态筛选规则
+            多端共享策略组 · 配置策略类型、协议参数、显式勾选节点与动态筛选规则
           </p>
         </div>
         <Button

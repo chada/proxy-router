@@ -25,8 +25,19 @@ export const PARSER_TYPES = [
 
 export type ParserType = (typeof PARSER_TYPES)[number];
 
-export const TARGET_CLIENTS = ["clash", "openclash", "shadowrocket"] as const;
+export const TARGET_CLIENTS = [
+  "clash",
+  "openclash",
+  "shadowrocket",
+  "surge",
+  "loon",
+  "quantumultx",
+  "singbox",
+] as const;
 export type TargetClient = (typeof TARGET_CLIENTS)[number];
+
+export const PROFILE_TARGET_MODES = ["universal", ...TARGET_CLIENTS] as const;
+export type ProfileTargetMode = (typeof PROFILE_TARGET_MODES)[number];
 
 export const PROXY_GROUP_TYPES = [
   "select",
@@ -191,6 +202,84 @@ export const ShadowrocketClientPresetSchema = z.object({
 
 export type ShadowrocketClientPreset = z.infer<typeof ShadowrocketClientPresetSchema>;
 
+export const SurgeClientPresetSchema = z.object({
+  ruleDelivery: z.enum(["rule-set", "inline"]).default("rule-set"),
+  proxyDelivery: z.enum(["inline", "policy-path"]).default("inline"),
+  includeManagedConfig: z.boolean().default(true),
+  managedInterval: z.number().int().min(300).max(604800).default(86400),
+  ipv6: z.boolean().default(false),
+  dnsServer: singleLineString(300).default("223.5.5.5, 119.29.29.29, system"),
+  dohServer: singleLineString(300).default("https://dns.alidns.com/dns-query"),
+  skipProxy: singleLineString(500).default(
+    "127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, localhost, *.local"
+  ),
+  mitmEnabled: z.boolean().default(false),
+});
+
+export type SurgeClientPreset = z.infer<typeof SurgeClientPresetSchema>;
+
+export const LoonClientPresetSchema = z.object({
+  ruleDelivery: z.enum(["remote-rule", "inline"]).default("remote-rule"),
+  proxyDelivery: z.enum(["inline", "remote-proxy"]).default("inline"),
+  ipv6: z.boolean().default(false),
+  dnsServer: singleLineString(300).default("system, 223.5.5.5, 119.29.29.29"),
+  dohServer: singleLineString(300).default("https://dns.alidns.com/dns-query"),
+  skipProxy: singleLineString(500).default(
+    "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local, e.crashlytics.com"
+  ),
+  mitmEnabled: z.boolean().default(false),
+});
+
+export type LoonClientPreset = z.infer<typeof LoonClientPresetSchema>;
+
+export const QuantumultXClientPresetSchema = z.object({
+  ruleDelivery: z.enum(["filter-remote", "inline"]).default("filter-remote"),
+  proxyDelivery: z.enum(["inline", "server-remote"]).default("inline"),
+  ipv6: z.boolean().default(false),
+  dnsServer: singleLineString(300).default("223.5.5.5, 119.29.29.29"),
+  dohServer: singleLineString(300).default("https://dns.alidns.com/dns-query"),
+  mitmEnabled: z.boolean().default(false),
+});
+
+export type QuantumultXClientPreset = z.infer<typeof QuantumultXClientPresetSchema>;
+
+export const SingBoxClientPresetSchema = z.object({
+  schemaVersion: z.enum(["1.12", "1.11"]).default("1.12"),
+  ruleDelivery: z.enum(["rule-set", "inline"]).default("rule-set"),
+  inboundMode: z.enum(["tun-and-mixed", "tun", "mixed"]).default("tun-and-mixed"),
+  mixedPort: z.number().int().min(1024).max(65535).default(7890),
+  allowLan: z.boolean().default(false),
+  ipv6: z.boolean().default(false),
+  enableSniff: z.boolean().default(true),
+  enableClashApi: z.boolean().default(true),
+  externalController: singleLineString(120).default("127.0.0.1:9090"),
+  controllerSecret: singleLineString(128).optional().default(""),
+  dnsRemote: singleLineString(200).default("https://1.1.1.1/dns-query"),
+  dnsDirect: singleLineString(200).default("223.5.5.5"),
+});
+
+export type SingBoxClientPreset = z.infer<typeof SingBoxClientPresetSchema>;
+
+export interface ProfileClientPresets {
+  clash: ClashClientPreset;
+  openclash: ClashClientPreset;
+  shadowrocket: ShadowrocketClientPreset;
+  surge: SurgeClientPreset;
+  loon: LoonClientPreset;
+  quantumultx: QuantumultXClientPreset;
+  singbox: SingBoxClientPreset;
+}
+
+export const ProfileClientPresetsPatchSchema = z.object({
+  clash: ClashClientPresetSchema.partial().optional(),
+  openclash: ClashClientPresetSchema.partial().optional(),
+  shadowrocket: ShadowrocketClientPresetSchema.partial().optional(),
+  surge: SurgeClientPresetSchema.partial().optional(),
+  loon: LoonClientPresetSchema.partial().optional(),
+  quantumultx: QuantumultXClientPresetSchema.partial().optional(),
+  singbox: SingBoxClientPresetSchema.partial().optional(),
+});
+
 export const ProxySourceCreateSchema = z.object({
   name: singleLineString(80).pipe(z.string().min(1)),
   kind: z.enum(PROXY_SOURCE_KINDS),
@@ -207,7 +296,7 @@ export const ProxySourceCreateSchema = z.object({
 export const ProfileCreateSchema = z.object({
   name: singleLineString(80).pipe(z.string().min(1)),
   description: singleLineString(300).default(""),
-  targetClient: z.enum(TARGET_CLIENTS),
+  targetClient: z.enum(PROFILE_TARGET_MODES).default("universal"),
   finalPolicy: singleLineString(60)
     .pipe(z.string().min(1))
     .refine((v) => !v.includes(","), "兜底策略不能包含逗号")
@@ -215,8 +304,10 @@ export const ProfileCreateSchema = z.object({
   proxySourceIds: z.array(singleLineString(64)).max(50).default([]),
   proxyGroups: z.array(ProxyGroupConfigSchema).max(100).default([]),
   routingRules: z.array(RoutingRuleItemSchema).max(500).default([]),
-  clashPreset: ClashClientPresetSchema.optional(),
-  shadowrocketPreset: ShadowrocketClientPresetSchema.optional(),
+  clientPresets: ProfileClientPresetsPatchSchema.optional(),
+  clashPreset: ClashClientPresetSchema.partial().optional(),
+  openclashPreset: ClashClientPresetSchema.partial().optional(),
+  shadowrocketPreset: ShadowrocketClientPresetSchema.partial().optional(),
   enabled: z.boolean().default(true),
 });
 

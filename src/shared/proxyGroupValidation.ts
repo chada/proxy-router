@@ -98,7 +98,7 @@ export function testNodeMatchesGroupRegex(
 }
 
 /**
- * Detects circular references in a Clash/Shadowrocket proxy-group dependency graph
+ * Detects circular references in a Clash/ShadowRocket proxy-group dependency graph
  * (e.g. A -> B -> A) and returns the cycle path if found.
  */
 export function detectProxyGroupCycle(
@@ -143,7 +143,7 @@ export function detectProxyGroupCycle(
 }
 
 /**
- * Protocol-aware validator for Clash/Mihomo & Shadowrocket proxy groups.
+ * Protocol-aware validator for Clash/Mihomo & multi-client proxy groups.
  */
 export function validateProxyGroup(
   candidate: ProxyGroupConfig,
@@ -160,7 +160,7 @@ export function validateProxyGroup(
   } else if (/[\r\n\0]/.test(trimmedName)) {
     errors.name = "策略组名称不能包含换行符或控制字符。";
   } else if (trimmedName.includes(",")) {
-    errors.name = "策略组名称不能包含英文逗号 (,)，否则会破坏 Clash/Shadowrocket 规则语法。";
+    errors.name = "策略组名称不能包含英文逗号 (,)，否则会破坏多端策略组与规则语法。";
   } else if (RESERVED_GROUP_NAMES.has(trimmedName.toUpperCase())) {
     errors.name = `"${trimmedName}" 是客户端内置保留策略名，请更换其他名称。`;
   } else {

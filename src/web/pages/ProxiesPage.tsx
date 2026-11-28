@@ -7,6 +7,7 @@ import {
   KeyRound,
   Layers,
   Link2,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -48,6 +49,8 @@ import {
   TableHeader,
   TableRow,
 } from "@web/components/ui/table";
+import { ConfirmDialog } from "@web/components/ConfirmDialog";
+import { ProxySourceEditModal } from "@web/components/ProxySourceEditModal";
 
 interface ProxiesPageProps {
   notify: (type: "success" | "error", text: string) => void;
@@ -121,16 +124,29 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
 
   const [kind, setKind] = useState<ProxySourceKind>("subscription");
   const [name, setName] = useState("");
-  const [payload, setPayload] = useState("");
+  const [subPayload, setSubPayload] = useState("");
+  const [staticPayload, setStaticPayload] = useState("");
   const [prefix, setPrefix] = useState("");
   const [dialerProxy, setDialerProxy] = useState("");
-  const [excludePattern, setExcludePattern] = useState("(?i)过期|剩余|官网|流量|重置|套餐|到期");
+  const [subExcludePattern, setSubExcludePattern] = useState(
+    "(?i)过期|剩余|官网|流量|重置|套餐|到期"
+  );
+  const [staticExcludePattern, setStaticExcludePattern] = useState("");
   const [interval, setInterval] = useState(3600);
+  const [showAdvancedAdd, setShowAdvancedAdd] = useState(false);
   const [previewNodes, setPreviewNodes] = useState<ClashProxyNode[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
+  const [editingSource, setEditingSource] = useState<ProxySourceListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProxySourceListItem | null>(null);
+
+  const payload = kind === "subscription" ? subPayload : staticPayload;
+  const setPayload = kind === "subscription" ? setSubPayload : setStaticPayload;
+  const excludePattern = kind === "subscription" ? subExcludePattern : staticExcludePattern;
+  const setExcludePattern =
+    kind === "subscription" ? setSubExcludePattern : setStaticExcludePattern;
 
   // Unified Node Pool filters
   const [nodeSearch, setNodeSearch] = useState("");
@@ -162,7 +178,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
     try {
       const res = await api.proxies.parsePreview({
         payload,
-        prefix: prefix.trim() || undefined,
+        prefix: prefix.trim() ? prefix.trimStart() : undefined,
         dialerProxy: dialerProxy.trim() || undefined,
         excludePattern: excludePattern.trim() || undefined,
       });
@@ -182,13 +198,17 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
         kind,
         payload: payload.trim(),
         providerInterval: interval,
-        prefix: prefix.trim(),
+        prefix: prefix.trim() ? prefix.trimStart() : "",
         dialerProxy: kind === "static" ? dialerProxy.trim() : "",
         excludePattern: excludePattern.trim(),
         enabled: true,
       });
       setName("");
-      setPayload("");
+      if (kind === "subscription") {
+        setSubPayload("");
+      } else {
+        setStaticPayload("");
+      }
       setPrefix("");
       setDialerProxy("");
       setPreviewNodes(null);
@@ -255,8 +275,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("确认删除此节点源及其 KV 节点缓存吗？")) return;
+  async function runDelete(id: string) {
     try {
       await api.proxies.delete(id);
       notify("success", "已删除节点源");
@@ -286,9 +305,9 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
       {/* Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+          <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
             节点与订阅源
-          </h2>
+          </h1>
           <p className="text-sm text-muted-foreground">
             拉取多个机场订阅与自建节点，自动去重整合并存入 KV，统一写入 Clash{" "}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
@@ -298,7 +317,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
               proxy-groups
             </code>{" "}
-            与 Shadowrocket 整合节点订阅。
+            与 ShadowRocket / Surge / Loon / sing-box 等多端订阅。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -361,8 +380,8 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
 
           <CardPanel>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid gap-3 md:grid-cols-4">
-                <div className="space-y-1">
+              <div className="grid gap-3 md:grid-cols-12">
+                <div className="space-y-1 md:col-span-5">
                   <label
                     htmlFor="px-name"
                     className="block text-xs font-medium text-muted-foreground"
@@ -378,12 +397,12 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1 md:col-span-7">
                   <label
                     htmlFor="px-prefix"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    节点名前缀（区分多机场）
+                    节点名前缀（区分多机场，可选）
                   </label>
                   <Input
                     id="px-prefix"
@@ -392,55 +411,6 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                     onChange={(e) => setPrefix(e.target.value)}
                   />
                 </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="px-exclude"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    过滤无效节点正则（可选）
-                  </label>
-                  <Input
-                    id="px-exclude"
-                    placeholder="(?i)过期|剩余|官网|流量"
-                    value={excludePattern}
-                    onChange={(e) => setExcludePattern(e.target.value)}
-                    className="font-mono text-xs"
-                  />
-                </div>
-
-                {kind === "subscription" ? (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="px-interval"
-                      className="block text-xs font-medium text-muted-foreground"
-                    >
-                      Provider 更新周期（秒）
-                    </label>
-                    <Input
-                      id="px-interval"
-                      type="number"
-                      min={300}
-                      value={interval}
-                      onChange={(e) => setInterval(Number(e.target.value))}
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="px-dialer"
-                      className="block text-xs font-medium text-muted-foreground"
-                    >
-                      前置中转 dialer-proxy（可选）
-                    </label>
-                    <Input
-                      id="px-dialer"
-                      placeholder="如 HK 或 Auto"
-                      value={dialerProxy}
-                      onChange={(e) => setDialerProxy(e.target.value)}
-                    />
-                  </div>
-                )}
               </div>
 
               <div className="space-y-1">
@@ -465,6 +435,77 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                   onChange={(e) => setPayload(e.target.value)}
                   className="font-mono text-xs"
                 />
+              </div>
+
+              <div className="rounded-lg border border-border/80 bg-muted/25">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedAdd((v) => !v)}
+                  className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <span>高级选项（过滤正则、更新周期 / 链式代理 dialer-proxy）</span>
+                  {showAdvancedAdd ? (
+                    <ChevronDown className="size-3.5" />
+                  ) : (
+                    <ChevronRight className="size-3.5" />
+                  )}
+                </button>
+                {showAdvancedAdd && (
+                  <div className="grid gap-3 border-t border-border/60 p-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="px-exclude"
+                        className="block text-xs font-medium text-muted-foreground"
+                      >
+                        过滤无效节点正则（可选）
+                      </label>
+                      <Input
+                        id="px-exclude"
+                        placeholder={
+                          kind === "subscription"
+                            ? "(?i)过期|剩余|官网|流量"
+                            : "留空则不过滤"
+                        }
+                        value={excludePattern}
+                        onChange={(e) => setExcludePattern(e.target.value)}
+                        className="font-mono text-xs"
+                      />
+                    </div>
+
+                    {kind === "subscription" ? (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="px-interval"
+                          className="block text-xs font-medium text-muted-foreground"
+                        >
+                          Provider 更新周期（秒）
+                        </label>
+                        <Input
+                          id="px-interval"
+                          type="number"
+                          min={300}
+                          value={interval}
+                          onChange={(e) => setInterval(Number(e.target.value))}
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="px-dialer"
+                          className="block text-xs font-medium text-muted-foreground"
+                        >
+                          前置中转 dialer-proxy（可选）
+                        </label>
+                        <Input
+                          id="px-dialer"
+                          placeholder="如 HK 或 Auto"
+                          value={dialerProxy}
+                          onChange={(e) => setDialerProxy(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {previewNodes && (
@@ -592,13 +633,21 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                             查看节点
                           </Button>
                         )}
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setEditingSource(item)}
+                        >
+                          <Pencil />
+                          编辑
+                        </Button>
                         <Button size="xs" variant="ghost" onClick={() => handleToggle(item)}>
                           {item.enabled ? "停用" : "启用"}
                         </Button>
                         <Button
                           size="icon-xs"
                           variant="destructive-outline"
-                          onClick={() => handleDelete(item.id)}
+                          onClick={() => setDeleteTarget(item)}
                           aria-label="删除节点源"
                         >
                           <Trash2 />
@@ -636,19 +685,21 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
         <FrameHeader className="flex-row flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Layers className="size-4 text-muted-foreground" />
-            <FrameTitle>整合节点池（共 {pool?.totalCount ?? 0} 个去重可用节点）</FrameTitle>
+            <FrameTitle id="unified-node-pool-title">
+              整合节点池（共 {pool?.totalCount ?? 0} 个去重可用节点）
+            </FrameTitle>
             {pool?.mergedUserinfo && (
               <Badge variant="success">{formatUserinfo(pool.mergedUserinfo)}</Badge>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Select
               aria-label="按订阅源筛选"
               size="sm"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="w-auto"
+              className="w-auto min-w-0 max-w-full"
             >
               <option value="all">全部来源 ({pool?.sources.length ?? 0})</option>
               {(pool?.sources ?? []).map((s) => (
@@ -663,7 +714,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               size="sm"
               value={protoFilter}
               onChange={(e) => setProtoFilter(e.target.value)}
-              className="w-auto font-mono"
+              className="w-auto min-w-0 font-mono"
             >
               <option value="all">全部协议</option>
               {allProtocols.map((p) => (
@@ -673,7 +724,7 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               ))}
             </Select>
 
-            <div className="relative w-44 sm:w-52">
+            <div className="relative w-full sm:w-52">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
@@ -693,11 +744,15 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
               暂无可展示的整合节点。请先添加订阅源并点击「拉取节点」，所有启用的订阅节点将在此自动去重合并。
             </div>
           ) : (
-            <div className="max-h-96 overflow-auto">
-              <Table>
-                <TableHeader className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="unified-node-pool-title"
+              className="pr-responsive-table-wrap max-h-96 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Table className="pr-responsive-table">
+                <TableHeader className="bg-muted/90 backdrop-blur-xs">
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-12">#</TableHead>
                     <TableHead>最终节点名（去重后）</TableHead>
                     <TableHead>协议</TableHead>
                     <TableHead>来源</TableHead>
@@ -707,17 +762,22 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
                 <TableBody>
                   {filteredPoolNodes.map((n, idx) => (
                     <TableRow key={`${n.name}-${idx}`}>
-                      <TableCell className="font-mono tabular-nums text-muted-foreground">
-                        {idx + 1}
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        <span>{n.name}</span>
-                        {n.dialerProxy && (
-                          <Badge size="sm" variant="warning" className="ml-2">
-                            via {n.dialerProxy}
-                          </Badge>
-                        )}
-                      </TableCell>
+                      <th
+                        scope="row"
+                        className="h-10 px-3 text-left align-middle text-xs font-medium text-foreground"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                            {idx + 1}.
+                          </span>
+                          <span className="truncate">{n.name}</span>
+                          {n.dialerProxy && (
+                            <Badge size="sm" variant="warning" className="shrink-0">
+                              via {n.dialerProxy}
+                            </Badge>
+                          )}
+                        </div>
+                      </th>
                       <TableCell>
                         <Badge size="sm" variant="outline" className="font-mono">
                           {n.type.toUpperCase()}
@@ -735,6 +795,29 @@ export function ProxiesPage({ notify }: ProxiesPageProps) {
           )}
         </FramePanel>
       </Frame>
+
+      <ProxySourceEditModal
+        open={editingSource !== null}
+        source={editingSource}
+        onSaved={() => void load()}
+        onClose={() => setEditingSource(null)}
+        notify={notify}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除节点源？"
+        description={`确认删除节点源「${deleteTarget?.name ?? ""}」及其 KV 节点缓存吗？此操作无法恢复。`}
+        cancelLabel="取消"
+        confirmLabel="确认删除"
+        variant="destructive"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          const id = deleteTarget?.id;
+          setDeleteTarget(null);
+          if (id) await runDelete(id);
+        }}
+      />
     </div>
   );
 }

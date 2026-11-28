@@ -240,10 +240,28 @@ proxyRoutes.post("/:id/sync", async (c) => {
   }
 });
 
+const ProxySourcePatchSchema = ProxySourceCreateSchema.partial().extend({
+  payload: z.string().max(256 * 1024).optional(),
+});
+
+proxyRoutes.get("/:id/payload", async (c) => {
+  const id = c.req.param("id");
+  const db = getDb(c.env.DB);
+  const [existing] = await db.select().from(proxySources).where(eq(proxySources.id, id)).limit(1);
+  if (!existing) return c.json({ error: "ProxySource not found" }, 404);
+
+  try {
+    const plain = await decryptProxyPayload(existing.encryptedPayload, existing.id, getEncryptionKey(c.env));
+    return c.json({ payload: plain }, 200, { "Cache-Control": "no-store" });
+  } catch {
+    return c.json({ error: "无法解密节点源内容，请检查 ENCRYPTION_KEY" }, 500);
+  }
+});
+
 proxyRoutes.patch("/:id", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
-  const parsed = ProxySourceCreateSchema.partial().safeParse(body);
+  const parsed = ProxySourcePatchSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || "参数无效" }, 400);
   }
@@ -311,7 +329,17 @@ proxyRoutes.patch("/:id", async (c) => {
     await deleteCachedProxySource(c.env.RULE_CACHE, id);
   }
 
-  return c.json({ ok: true });
+  const nextEnabled = parsed.data.enabled ?? existing.enabled;
+  let syncResult = null;
+  if (cacheAffected && nextEnabled) {
+    try {
+      syncResult = await syncProxySource(c.env, id, ownOrigin);
+    } catch {
+      // Non-fatal on patch; user can retry sync manually
+    }
+  }
+
+  return c.json({ ok: true, syncResult });
 });
 
 proxyRoutes.delete("/:id", async (c) => {

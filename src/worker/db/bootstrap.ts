@@ -1,5 +1,9 @@
 import { eq } from "drizzle-orm";
-import { PRESET_PROFILES, PRESET_RULE_SETS } from "@shared/presets";
+import {
+  PRESET_PROFILES,
+  PRESET_RULE_SETS,
+  serializeProfileClientPresets,
+} from "@shared/presets";
 import { getDb } from "./index";
 import { profiles, ruleSets, ruleSources } from "./schema";
 import { generateSecureToken } from "../security/crypto";
@@ -80,11 +84,6 @@ export async function seedDefaultPresets(env: Env): Promise<SeedResult> {
   const existingProfiles = await db.select({ id: profiles.id }).from(profiles).limit(1);
   if (existingProfiles.length === 0) {
     for (const preset of PRESET_PROFILES) {
-      const clientPreset =
-        preset.targetClient === "shadowrocket"
-          ? preset.shadowrocketPreset || {}
-          : preset.clashPreset || {};
-
       await db.insert(profiles).values({
         id: crypto.randomUUID(),
         name: preset.name,
@@ -95,7 +94,7 @@ export async function seedDefaultPresets(env: Env): Promise<SeedResult> {
         proxySourceIdsJson: "[]",
         proxyGroupsJson: JSON.stringify(preset.proxyGroups),
         routingRulesJson: JSON.stringify(preset.routingRules),
-        clientPresetJson: JSON.stringify(clientPreset),
+        clientPresetJson: JSON.stringify(serializeProfileClientPresets(preset.clientPresets)),
         enabled: true,
         fetchCount: 0,
         createdAt: nowIso,

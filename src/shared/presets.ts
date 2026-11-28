@@ -1,10 +1,21 @@
-import type {
-  ClashClientPreset,
-  ParserType,
-  ProxyGroupConfig,
-  RoutingRuleItem,
-  ShadowrocketClientPreset,
-  TargetClient,
+import {
+  ClashClientPresetSchema,
+  LoonClientPresetSchema,
+  QuantumultXClientPresetSchema,
+  ShadowrocketClientPresetSchema,
+  SingBoxClientPresetSchema,
+  SurgeClientPresetSchema,
+  type ClashClientPreset,
+  type LoonClientPreset,
+  type ParserType,
+  type ProfileClientPresets,
+  type ProfileTargetMode,
+  type ProxyGroupConfig,
+  type QuantumultXClientPreset,
+  type RoutingRuleItem,
+  type ShadowrocketClientPreset,
+  type SingBoxClientPreset,
+  type SurgeClientPreset,
 } from "./types";
 
 export interface PresetRuleSetSeed {
@@ -72,6 +83,54 @@ export const DEFAULT_SHADOWROCKET_PRESET: ShadowrocketClientPreset = {
     "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 127.0.0.1, localhost, *.local, captive.apple.com",
   includeUpdateUrl: true,
   mitmEnabled: false,
+};
+
+export const DEFAULT_SURGE_PRESET: SurgeClientPreset = {
+  ruleDelivery: "rule-set",
+  proxyDelivery: "inline",
+  includeManagedConfig: true,
+  managedInterval: 86400,
+  ipv6: false,
+  dnsServer: "223.5.5.5, 119.29.29.29, system",
+  dohServer: "https://dns.alidns.com/dns-query",
+  skipProxy:
+    "127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, localhost, *.local",
+  mitmEnabled: false,
+};
+
+export const DEFAULT_LOON_PRESET: LoonClientPreset = {
+  ruleDelivery: "remote-rule",
+  proxyDelivery: "inline",
+  ipv6: false,
+  dnsServer: "system, 223.5.5.5, 119.29.29.29",
+  dohServer: "https://dns.alidns.com/dns-query",
+  skipProxy:
+    "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local, e.crashlytics.com",
+  mitmEnabled: false,
+};
+
+export const DEFAULT_QUANTUMULTX_PRESET: QuantumultXClientPreset = {
+  ruleDelivery: "filter-remote",
+  proxyDelivery: "inline",
+  ipv6: false,
+  dnsServer: "223.5.5.5, 119.29.29.29",
+  dohServer: "https://dns.alidns.com/dns-query",
+  mitmEnabled: false,
+};
+
+export const DEFAULT_SINGBOX_PRESET: SingBoxClientPreset = {
+  schemaVersion: "1.12",
+  ruleDelivery: "rule-set",
+  inboundMode: "tun-and-mixed",
+  mixedPort: 7890,
+  allowLan: false,
+  ipv6: false,
+  enableSniff: true,
+  enableClashApi: true,
+  externalController: "127.0.0.1:9090",
+  controllerSecret: "",
+  dnsRemote: "https://1.1.1.1/dns-query",
+  dnsDirect: "223.5.5.5",
 };
 
 export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
@@ -235,19 +294,18 @@ export const PRESET_RULE_SETS: PresetRuleSetSeed[] = [
 export interface PresetProfileSeed {
   name: string;
   description: string;
-  targetClient: TargetClient;
+  targetClient: ProfileTargetMode;
   finalPolicy: string;
   proxyGroups: ProxyGroupConfig[];
   routingRules: RoutingRuleItem[];
-  clashPreset?: ClashClientPreset;
-  shadowrocketPreset?: ShadowrocketClientPreset;
+  clientPresets: ProfileClientPresets;
 }
 
 const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
   {
     name: "PROXY",
     type: "select",
-    proxies: ["Auto", "AI-US", "HK", "JP", "SG", "US", "DIRECT"],
+    proxies: ["Auto", "HK", "JP", "SG", "US", "DIRECT"],
     useProviders: [],
     sourceIds: [],
     includeAllProxies: true,
@@ -264,7 +322,8 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
     useProviders: [],
     sourceIds: [],
     includeAllProxies: true,
-    filter: "(?i)美|US|United States|America|AI|住宅",
+    filter:
+      "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|AI|住宅|Clean",
     excludeFilter: "(?i)过期|剩余|官网|流量",
     url: "https://www.gstatic.com/generate_204",
     interval: 300,
@@ -303,7 +362,7 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
     useProviders: [],
     sourceIds: [],
     includeAllProxies: false,
-    filter: "(?i)港|HK|Hong Kong",
+    filter: "(?i)🇭🇰|港|HK|Hong\\s?Kong",
     excludeFilter: "",
     url: "https://www.gstatic.com/generate_204",
     interval: 300,
@@ -316,7 +375,7 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
     useProviders: [],
     sourceIds: [],
     includeAllProxies: false,
-    filter: "(?i)日|JP|Japan|Tokyo|Osaka",
+    filter: "(?i)🇯🇵|日本|日区|JP|Japan|Tokyo|Osaka|大阪",
     excludeFilter: "",
     url: "https://www.gstatic.com/generate_204",
     interval: 300,
@@ -329,7 +388,7 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
     useProviders: [],
     sourceIds: [],
     includeAllProxies: false,
-    filter: "(?i)新|SG|Singapore",
+    filter: "(?i)🇸🇬|新|SG|Singapore|狮城",
     excludeFilter: "",
     url: "https://www.gstatic.com/generate_204",
     interval: 300,
@@ -342,7 +401,8 @@ const DEFAULT_CLASH_GROUPS: ProxyGroupConfig[] = [
     useProviders: [],
     sourceIds: [],
     includeAllProxies: false,
-    filter: "(?i)美|US|United States|America",
+    filter:
+      "(?i)🇺🇸|美|US|United\\s?States|America|纽约|洛杉矶|圣何塞|西雅图|凤凰城|硅谷|达拉斯|芝加哥|Los\\s?Angeles|San\\s?Jose|Seattle|New\\s?York|Phoenix|Silicon",
     excludeFilter: "",
     url: "https://www.gstatic.com/generate_204",
     interval: 300,
@@ -364,43 +424,342 @@ const DEFAULT_CLASH_ROUTING: RoutingRuleItem[] = [
   { id: "r-geoip-cn", kind: "geoip", value: "CN", policy: "DIRECT", comment: "中国 IP 直连", enabled: true, noResolve: true },
 ];
 
-const DEFAULT_SR_ROUTING: RoutingRuleItem[] = [
-  { id: "sr-lan", kind: "ruleset", ruleSetSlug: "lan-private", policy: "DIRECT", comment: "局域网直连", enabled: true, noResolve: false },
-  { id: "sr-cdir", kind: "ruleset", ruleSetSlug: "custom-direct", policy: "DIRECT", comment: "自定义直连", enabled: true, noResolve: false },
-  { id: "sr-cprx", kind: "ruleset", ruleSetSlug: "custom-proxy", policy: "PROXY", comment: "自定义代理", enabled: true, noResolve: false },
-  { id: "sr-ad", kind: "ruleset", ruleSetSlug: "ad-reject", policy: "REJECT", comment: "广告拦截", enabled: true, noResolve: false },
-  { id: "sr-aiglob", kind: "ruleset", ruleSetSlug: "ai-global", policy: "PROXY", comment: "海外 AI 服务走代理", enabled: true, noResolve: false },
-  { id: "sr-aicn", kind: "ruleset", ruleSetSlug: "ai-cn", policy: "DIRECT", comment: "中国 AI 服务直连", enabled: true, noResolve: false },
-  { id: "sr-cn", kind: "ruleset", ruleSetSlug: "cn-direct", policy: "DIRECT", comment: "国内常用域名直连", enabled: true, noResolve: false },
-  { id: "sr-geoip-cn", kind: "geoip", value: "CN", policy: "DIRECT", comment: "中国 IP 直连", enabled: true, noResolve: true },
-];
+export const DEFAULT_PROXY_GROUPS: ProxyGroupConfig[] = DEFAULT_CLASH_GROUPS;
+export const DEFAULT_ROUTING_RULES: RoutingRuleItem[] = DEFAULT_CLASH_ROUTING;
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+function sanitizeClashPreset(input: unknown, defaults: ClashClientPreset): ClashClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults, extraFakeIpFilters: [...defaults.extraFakeIpFilters] };
+
+  const picked: Record<string, unknown> = {};
+  if (input.mode === "desktop" || input.mode === "openclash-fakeip" || input.mode === "openclash-minimal") {
+    picked.mode = input.mode;
+  }
+  if (input.proxyDelivery === "merged" || input.proxyDelivery === "providers") {
+    picked.proxyDelivery = input.proxyDelivery;
+  }
+  if (input.ruleDelivery === "rule-providers" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (typeof input.stripProcessName === "boolean") picked.stripProcessName = input.stripProcessName;
+  if (typeof input.enableSniffer === "boolean") picked.enableSniffer = input.enableSniffer;
+  if (typeof input.enableDns === "boolean") picked.enableDns = input.enableDns;
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.mixedPort === "number" && Number.isInteger(input.mixedPort) && input.mixedPort >= 1024 && input.mixedPort <= 65535) {
+    picked.mixedPort = input.mixedPort;
+  }
+  if (typeof input.allowLan === "boolean") picked.allowLan = input.allowLan;
+  if (typeof input.externalController === "string") picked.externalController = input.externalController;
+  if (typeof input.controllerSecret === "string") picked.controllerSecret = input.controllerSecret;
+  if (input.dnsMode === "fake-ip" || input.dnsMode === "redir-host") picked.dnsMode = input.dnsMode;
+  if (Array.isArray(input.extraFakeIpFilters)) {
+    picked.extraFakeIpFilters = input.extraFakeIpFilters.filter((v): v is string => typeof v === "string");
+  }
+
+  const parsed = ClashClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults, extraFakeIpFilters: [...defaults.extraFakeIpFilters] };
+}
+
+function sanitizeShadowrocketPreset(
+  input: unknown,
+  defaults: ShadowrocketClientPreset
+): ShadowrocketClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults };
+
+  const picked: Record<string, unknown> = {};
+  if (input.ruleDelivery === "rule-set" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (input.policyMode === "simple" || input.policyMode === "proxy-groups") {
+    picked.policyMode = input.policyMode;
+  }
+  if (typeof input.bypassSystem === "boolean") picked.bypassSystem = input.bypassSystem;
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.dnsServer === "string") picked.dnsServer = input.dnsServer;
+  if (typeof input.fallbackDnsServer === "string") picked.fallbackDnsServer = input.fallbackDnsServer;
+  if (typeof input.skipProxy === "string") picked.skipProxy = input.skipProxy;
+  if (typeof input.includeUpdateUrl === "boolean") picked.includeUpdateUrl = input.includeUpdateUrl;
+  if (typeof input.mitmEnabled === "boolean") picked.mitmEnabled = input.mitmEnabled;
+
+  const parsed = ShadowrocketClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults };
+}
+
+function sanitizeSurgePreset(
+  input: unknown,
+  defaults: SurgeClientPreset
+): SurgeClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults };
+
+  const picked: Record<string, unknown> = {};
+  if (input.ruleDelivery === "rule-set" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (input.proxyDelivery === "inline" || input.proxyDelivery === "policy-path") {
+    picked.proxyDelivery = input.proxyDelivery;
+  }
+  if (typeof input.includeManagedConfig === "boolean") {
+    picked.includeManagedConfig = input.includeManagedConfig;
+  }
+  if (
+    typeof input.managedInterval === "number" &&
+    Number.isInteger(input.managedInterval) &&
+    input.managedInterval >= 300 &&
+    input.managedInterval <= 604800
+  ) {
+    picked.managedInterval = input.managedInterval;
+  }
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.dnsServer === "string") picked.dnsServer = input.dnsServer;
+  if (typeof input.dohServer === "string") picked.dohServer = input.dohServer;
+  if (typeof input.skipProxy === "string") picked.skipProxy = input.skipProxy;
+  if (typeof input.mitmEnabled === "boolean") picked.mitmEnabled = input.mitmEnabled;
+
+  const parsed = SurgeClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults };
+}
+
+function sanitizeLoonPreset(input: unknown, defaults: LoonClientPreset): LoonClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults };
+
+  const picked: Record<string, unknown> = {};
+  if (input.ruleDelivery === "remote-rule" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (input.proxyDelivery === "inline" || input.proxyDelivery === "remote-proxy") {
+    picked.proxyDelivery = input.proxyDelivery;
+  }
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.dnsServer === "string") picked.dnsServer = input.dnsServer;
+  if (typeof input.dohServer === "string") picked.dohServer = input.dohServer;
+  if (typeof input.skipProxy === "string") picked.skipProxy = input.skipProxy;
+  if (typeof input.mitmEnabled === "boolean") picked.mitmEnabled = input.mitmEnabled;
+
+  const parsed = LoonClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults };
+}
+
+function sanitizeQuantumultXPreset(
+  input: unknown,
+  defaults: QuantumultXClientPreset
+): QuantumultXClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults };
+
+  const picked: Record<string, unknown> = {};
+  if (input.ruleDelivery === "filter-remote" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (input.proxyDelivery === "inline" || input.proxyDelivery === "server-remote") {
+    picked.proxyDelivery = input.proxyDelivery;
+  }
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.dnsServer === "string") picked.dnsServer = input.dnsServer;
+  if (typeof input.dohServer === "string") picked.dohServer = input.dohServer;
+  if (typeof input.mitmEnabled === "boolean") picked.mitmEnabled = input.mitmEnabled;
+
+  const parsed = QuantumultXClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults };
+}
+
+function sanitizeSingBoxPreset(
+  input: unknown,
+  defaults: SingBoxClientPreset
+): SingBoxClientPreset {
+  if (!isPlainRecord(input)) return { ...defaults };
+
+  const picked: Record<string, unknown> = {};
+  if (input.schemaVersion === "1.12" || input.schemaVersion === "1.11") {
+    picked.schemaVersion = input.schemaVersion;
+  }
+  if (input.ruleDelivery === "rule-set" || input.ruleDelivery === "inline") {
+    picked.ruleDelivery = input.ruleDelivery;
+  }
+  if (
+    input.inboundMode === "tun-and-mixed" ||
+    input.inboundMode === "tun" ||
+    input.inboundMode === "mixed"
+  ) {
+    picked.inboundMode = input.inboundMode;
+  }
+  if (
+    typeof input.mixedPort === "number" &&
+    Number.isInteger(input.mixedPort) &&
+    input.mixedPort >= 1024 &&
+    input.mixedPort <= 65535
+  ) {
+    picked.mixedPort = input.mixedPort;
+  }
+  if (typeof input.allowLan === "boolean") picked.allowLan = input.allowLan;
+  if (typeof input.ipv6 === "boolean") picked.ipv6 = input.ipv6;
+  if (typeof input.enableSniff === "boolean") picked.enableSniff = input.enableSniff;
+  if (typeof input.enableClashApi === "boolean") picked.enableClashApi = input.enableClashApi;
+  if (typeof input.externalController === "string") picked.externalController = input.externalController;
+  if (typeof input.controllerSecret === "string") picked.controllerSecret = input.controllerSecret;
+  if (typeof input.dnsRemote === "string") picked.dnsRemote = input.dnsRemote;
+  if (typeof input.dnsDirect === "string") picked.dnsDirect = input.dnsDirect;
+
+  const parsed = SingBoxClientPresetSchema.safeParse({ ...defaults, ...picked });
+  return parsed.success ? parsed.data : { ...defaults };
+}
+
+export function serializeProfileClientPresets(presets: ProfileClientPresets): {
+  version: 2;
+  clash: ClashClientPreset;
+  openclash: ClashClientPreset;
+  shadowrocket: ShadowrocketClientPreset;
+  surge: SurgeClientPreset;
+  loon: LoonClientPreset;
+  quantumultx: QuantumultXClientPreset;
+  singbox: SingBoxClientPreset;
+} {
+  return {
+    version: 2,
+    clash: sanitizeClashPreset(presets.clash, DEFAULT_CLASH_PRESET),
+    openclash: sanitizeClashPreset(presets.openclash, DEFAULT_OPENCLASH_PRESET),
+    shadowrocket: sanitizeShadowrocketPreset(presets.shadowrocket, DEFAULT_SHADOWROCKET_PRESET),
+    surge: sanitizeSurgePreset(presets.surge, DEFAULT_SURGE_PRESET),
+    loon: sanitizeLoonPreset(presets.loon, DEFAULT_LOON_PRESET),
+    quantumultx: sanitizeQuantumultXPreset(presets.quantumultx, DEFAULT_QUANTUMULTX_PRESET),
+    singbox: sanitizeSingBoxPreset(presets.singbox, DEFAULT_SINGBOX_PRESET),
+  };
+}
+
+function defaultPresetsEnvelope(): ProfileClientPresets {
+  return {
+    clash: {
+      ...DEFAULT_CLASH_PRESET,
+      extraFakeIpFilters: [...DEFAULT_CLASH_PRESET.extraFakeIpFilters],
+    },
+    openclash: {
+      ...DEFAULT_OPENCLASH_PRESET,
+      extraFakeIpFilters: [...DEFAULT_OPENCLASH_PRESET.extraFakeIpFilters],
+    },
+    shadowrocket: { ...DEFAULT_SHADOWROCKET_PRESET },
+    surge: { ...DEFAULT_SURGE_PRESET },
+    loon: { ...DEFAULT_LOON_PRESET },
+    quantumultx: { ...DEFAULT_QUANTUMULTX_PRESET },
+    singbox: { ...DEFAULT_SINGBOX_PRESET },
+  };
+}
+
+export function normalizeProfileClientPresets(
+  raw: unknown,
+  legacyTargetClient?: string
+): ProfileClientPresets {
+  const defaults = defaultPresetsEnvelope();
+  if (!isPlainRecord(raw)) return defaults;
+
+  const hasV2Envelope =
+    isPlainRecord(raw.clash) ||
+    isPlainRecord(raw.openclash) ||
+    isPlainRecord(raw.shadowrocket) ||
+    isPlainRecord(raw.surge) ||
+    isPlainRecord(raw.loon) ||
+    isPlainRecord(raw.quantumultx) ||
+    isPlainRecord(raw.singbox);
+
+  if (hasV2Envelope) {
+    return {
+      clash: sanitizeClashPreset(raw.clash, DEFAULT_CLASH_PRESET),
+      openclash: sanitizeClashPreset(raw.openclash, DEFAULT_OPENCLASH_PRESET),
+      shadowrocket: sanitizeShadowrocketPreset(raw.shadowrocket, DEFAULT_SHADOWROCKET_PRESET),
+      surge: sanitizeSurgePreset(raw.surge, DEFAULT_SURGE_PRESET),
+      loon: sanitizeLoonPreset(raw.loon, DEFAULT_LOON_PRESET),
+      quantumultx: sanitizeQuantumultXPreset(raw.quantumultx, DEFAULT_QUANTUMULTX_PRESET),
+      singbox: sanitizeSingBoxPreset(raw.singbox, DEFAULT_SINGBOX_PRESET),
+    };
+  }
+
+  if (legacyTargetClient === "shadowrocket") {
+    return {
+      ...defaults,
+      shadowrocket: sanitizeShadowrocketPreset(raw, DEFAULT_SHADOWROCKET_PRESET),
+    };
+  }
+  if (legacyTargetClient === "openclash") {
+    return {
+      ...defaults,
+      openclash: sanitizeClashPreset(raw, DEFAULT_OPENCLASH_PRESET),
+    };
+  }
+  if (legacyTargetClient === "surge") {
+    return { ...defaults, surge: sanitizeSurgePreset(raw, DEFAULT_SURGE_PRESET) };
+  }
+  if (legacyTargetClient === "loon") {
+    return { ...defaults, loon: sanitizeLoonPreset(raw, DEFAULT_LOON_PRESET) };
+  }
+  if (legacyTargetClient === "quantumultx") {
+    return {
+      ...defaults,
+      quantumultx: sanitizeQuantumultXPreset(raw, DEFAULT_QUANTUMULTX_PRESET),
+    };
+  }
+  if (legacyTargetClient === "singbox") {
+    return { ...defaults, singbox: sanitizeSingBoxPreset(raw, DEFAULT_SINGBOX_PRESET) };
+  }
+
+  return {
+    ...defaults,
+    clash: sanitizeClashPreset(raw, DEFAULT_CLASH_PRESET),
+  };
+}
+
+export function mergeProfileClientPresets(
+  base: ProfileClientPresets,
+  patch?: {
+    clash?: Partial<ClashClientPreset>;
+    openclash?: Partial<ClashClientPreset>;
+    shadowrocket?: Partial<ShadowrocketClientPreset>;
+    surge?: Partial<SurgeClientPreset>;
+    loon?: Partial<LoonClientPreset>;
+    quantumultx?: Partial<QuantumultXClientPreset>;
+    singbox?: Partial<SingBoxClientPreset>;
+  }
+): ProfileClientPresets {
+  return {
+    clash: sanitizeClashPreset(
+      patch?.clash ? { ...base.clash, ...patch.clash } : base.clash,
+      DEFAULT_CLASH_PRESET
+    ),
+    openclash: sanitizeClashPreset(
+      patch?.openclash ? { ...base.openclash, ...patch.openclash } : base.openclash,
+      DEFAULT_OPENCLASH_PRESET
+    ),
+    shadowrocket: sanitizeShadowrocketPreset(
+      patch?.shadowrocket ? { ...base.shadowrocket, ...patch.shadowrocket } : base.shadowrocket,
+      DEFAULT_SHADOWROCKET_PRESET
+    ),
+    surge: sanitizeSurgePreset(
+      patch?.surge ? { ...base.surge, ...patch.surge } : base.surge,
+      DEFAULT_SURGE_PRESET
+    ),
+    loon: sanitizeLoonPreset(
+      patch?.loon ? { ...base.loon, ...patch.loon } : base.loon,
+      DEFAULT_LOON_PRESET
+    ),
+    quantumultx: sanitizeQuantumultXPreset(
+      patch?.quantumultx ? { ...base.quantumultx, ...patch.quantumultx } : base.quantumultx,
+      DEFAULT_QUANTUMULTX_PRESET
+    ),
+    singbox: sanitizeSingBoxPreset(
+      patch?.singbox ? { ...base.singbox, ...patch.singbox } : base.singbox,
+      DEFAULT_SINGBOX_PRESET
+    ),
+  };
+}
 
 export const PRESET_PROFILES: PresetProfileSeed[] = [
   {
-    name: "Clash / Mihomo 桌面端 (AI 细分流)",
-    description: "适用于 Clash Verge Rev / FlClash / Mihomo，内置 OpenAI / Claude / Gemini 独立策略组与 DNS 防泄漏",
-    targetClient: "clash",
+    name: "主力全端方案 (AI 细分流)",
+    description:
+      "一套配置一次编排，同时输出 Clash / Mihomo、OpenClash、ShadowRocket、Surge、Loon、Quantumult X 与 sing-box 订阅，内置 OpenAI / Claude / Gemini 细分流与防泄漏 DNS",
+    targetClient: "universal",
     finalPolicy: "PROXY",
     proxyGroups: DEFAULT_CLASH_GROUPS,
     routingRules: DEFAULT_CLASH_ROUTING,
-    clashPreset: DEFAULT_CLASH_PRESET,
-  },
-  {
-    name: "OpenClash 路由器 (Fake-IP 优化)",
-    description: "针对 OpenWrt OpenClash Meta 内核优化：自动剔除无效 PROCESS-NAME，内置 Fake-IP 过滤与嗅探",
-    targetClient: "openclash",
-    finalPolicy: "PROXY",
-    proxyGroups: DEFAULT_CLASH_GROUPS,
-    routingRules: DEFAULT_CLASH_ROUTING,
-    clashPreset: DEFAULT_OPENCLASH_PRESET,
-  },
-  {
-    name: "Shadowrocket 小火箭 (日常分流)",
-    description: "适用于 iOS Shadowrocket，支持 update-url 一键更新与远程 RULE-SET / 内联切换",
-    targetClient: "shadowrocket",
-    finalPolicy: "PROXY",
-    proxyGroups: [],
-    routingRules: DEFAULT_SR_ROUTING,
-    shadowrocketPreset: DEFAULT_SHADOWROCKET_PRESET,
+    clientPresets: defaultPresetsEnvelope(),
   },
 ];
