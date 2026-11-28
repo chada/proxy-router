@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Database,
   FileCode2,
@@ -11,7 +11,7 @@ import {
 import { TARGET_CLIENTS, type TargetClient } from "@shared/types";
 import { useI18n, type TranslationKey } from "@web/i18n";
 import { api, type AuthState } from "@web/lib/api";
-import { buildHashRoute, parseHashRoute, type TabKey } from "@web/lib/router";
+import { buildRoute, parseRoute, type TabKey } from "@web/lib/router";
 import { cn } from "@web/lib/utils";
 import { Button } from "@web/components/ui/button";
 import { LanguageSelect } from "@web/components/ui/language-select";
@@ -51,7 +51,11 @@ function isValidTargetClient(val: string | undefined): val is TargetClient {
 
 export function App() {
   const { t } = useI18n();
-  const initialRoute = parseHashRoute(window.location.hash);
+  const initialRoute = parseRoute(
+    window.location.pathname,
+    window.location.search,
+    window.location.hash
+  );
 
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [tab, setTab] = useState<TabKey>(initialRoute.tab);
@@ -214,12 +218,13 @@ export function App() {
       }
       setTab(nextTab);
 
-      const targetHash = buildHashRoute(nextTab, params);
-      if (window.location.hash !== targetHash) {
+      const targetUrl = buildRoute(nextTab, params);
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (currentUrl !== targetUrl) {
         if (options?.replace) {
-          window.history.replaceState(null, "", targetHash);
+          window.history.replaceState(null, "", targetUrl);
         } else {
-          window.history.pushState(null, "", targetHash);
+          window.history.pushState(null, "", targetUrl);
         }
       }
     },
@@ -238,24 +243,49 @@ export function App() {
     [commitNavigation, profilesDirty, tab]
   );
 
-  // Sync browser back/forward and initial canonical hash
-  useEffect(() => {
-    if (!window.location.hash) {
-      window.history.replaceState(null, "", buildHashRoute(tab));
-    }
+  const handleNavClick = useCallback(
+    (e: MouseEvent<HTMLAnchorElement>, key: TabKey) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      requestSwitchTab(key);
+    },
+    [requestSwitchTab]
+  );
 
-    function onHashChange() {
-      const parsed = parseHashRoute(window.location.hash);
+  // Canonicalize initial URL (legacy #/ bookmarks, /dashboard, /rules/, or unknown paths)
+  useEffect(() => {
+    const parsed = parseRoute(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash
+    );
+    const canonicalUrl = buildRoute(parsed.tab, parsed.params);
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentUrl !== canonicalUrl) {
+      window.history.replaceState(null, "", canonicalUrl);
+    }
+  }, []);
+
+  // Sync browser back/forward navigation
+  useEffect(() => {
+    function onPopState() {
+      const parsed = parseRoute(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash
+      );
       if (tab === "profiles" && parsed.tab !== "profiles" && profilesDirty) {
-        window.history.replaceState(null, "", buildHashRoute("profiles"));
+        window.history.pushState(null, "", buildRoute("profiles"));
         setPendingNav({ tab: parsed.tab, params: parsed.params });
         return;
       }
       commitNavigation(parsed.tab, parsed.params, { replace: true });
     }
 
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, [commitNavigation, profilesDirty, tab]);
 
   const activeNav = NAV_ITEMS.find((item) => item.key === tab) ?? NAV_ITEMS[0];
@@ -329,10 +359,10 @@ export function App() {
           {NAV_ITEMS.map(({ key, labelKey, icon: Icon }) => {
             const active = tab === key;
             return (
-              <button
+              <a
                 key={key}
-                type="button"
-                onClick={() => requestSwitchTab(key)}
+                href={buildRoute(key)}
+                onClick={(e) => handleNavClick(e, key)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
@@ -343,7 +373,7 @@ export function App() {
               >
                 <Icon className={cn("size-4 shrink-0", active ? "text-foreground" : "opacity-75")} />
                 <span>{t(labelKey)}</span>
-              </button>
+              </a>
             );
           })}
         </nav>
@@ -404,10 +434,10 @@ export function App() {
             {NAV_ITEMS.map(({ key, labelKey, shortLabelKey, icon: Icon }) => {
               const active = tab === key;
               return (
-                <button
+                <a
                   key={key}
-                  type="button"
-                  onClick={() => requestSwitchTab(key)}
+                  href={buildRoute(key)}
+                  onClick={(e) => handleNavClick(e, key)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[11px] font-medium transition-colors sm:flex-row sm:gap-1.5 sm:text-xs",
@@ -419,7 +449,7 @@ export function App() {
                   <Icon className="size-3.5 shrink-0" />
                   <span className="truncate sm:hidden">{t(shortLabelKey)}</span>
                   <span className="hidden truncate sm:inline">{t(labelKey)}</span>
-                </button>
+                </a>
               );
             })}
           </nav>
