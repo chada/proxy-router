@@ -40,7 +40,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.0.0",
     "@tailwindcss/vite": "^4.1.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.10",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
